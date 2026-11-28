@@ -12,6 +12,8 @@ from seedmatch import Alternative, Benchmark, EcdfTest, string_scores
 
 README = Path(__file__).parents[1] / "README.md"
 PYTHON_BLOCK = re.compile(r"^```python\n(.*?)^```$", re.MULTILINE | re.DOTALL)
+LINK = re.compile(r"\]\(([^)\s]+)\)")
+REPOSITORY_FILE = "https://github.com/inflexa-ai/seedmatch/blob/main/"
 
 
 def python_examples() -> list[str]:
@@ -44,6 +46,26 @@ def readme_namespace(tmp_path, monkeypatch):
 
 def test_readme_has_a_python_example():
     assert python_examples()
+
+
+def readme_links() -> list[str]:
+    return LINK.findall(README.read_text(encoding="utf-8"))
+
+
+def test_readme_has_no_relative_link_to_a_file():
+    # PyPI shows the README as the project page, thus a relative link there points into pypi.org.
+    relative = [link for link in readme_links() if not link.startswith(("https://", "#"))]
+    assert relative == []
+
+
+def test_each_readme_link_to_a_repository_file_names_a_file_of_the_repository():
+    paths = [
+        link.removeprefix(REPOSITORY_FILE).partition("#")[0]
+        for link in readme_links()
+        if link.startswith(REPOSITORY_FILE)
+    ]
+    assert paths
+    assert [path for path in paths if not (README.parent / path).is_file()] == []
 
 
 def test_readme_example_gives_the_r_report(readme_namespace):

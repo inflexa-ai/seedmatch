@@ -2,11 +2,11 @@
 
 [![Test](https://github.com/inflexa-ai/seedmatch/actions/workflows/test.yml/badge.svg)](https://github.com/inflexa-ai/seedmatch/actions/workflows/test.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/inflexa-ai/seedmatch/badge)](https://scorecard.dev/viewer/?uri=github.com/inflexa-ai/seedmatch)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/inflexa-ai/seedmatch/blob/main/LICENSE)
 
 seedmatch is a Python port of the R package [SeedMatchR](https://github.com/tacazares/SeedMatchR), ready for AI agent sandboxes. It finds the seed matches of an siRNA guide strand in transcript sequences. It then joins the matches with the results of a differential expression (DE) analysis. Thus you can see which genes with a seed match go down.
 
-The output is the same as the output of SeedMatchR on the core paths. R golden files in `tests/golden/` keep this true. Each change of behavior from R has an entry in [`src/seedmatch/divergences.md`](src/seedmatch/divergences.md). The installed package holds this file and `r-map.md`, thus `importlib.resources.files("seedmatch").joinpath("divergences.md")` reads the file without network.
+The output is the same as the output of SeedMatchR on the core paths. R golden files in `tests/golden/` keep this true. Each change of behavior from R has an entry in [`src/seedmatch/divergences.md`](https://github.com/inflexa-ai/seedmatch/blob/main/src/seedmatch/divergences.md). The installed package holds this file and `r-map.md`, thus `importlib.resources.files("seedmatch").joinpath("divergences.md")` reads the file without network.
 
 ## A part of an agentic toolchain for bioinformatics
 
@@ -97,7 +97,7 @@ utr3_counts = count_matches(target, utr3)
 
 `Reference.sequences` also takes a `TranscriptFilter` and a `PerGene` option. The defaults are the defaults of `load_annotations` in R. `PerGene.LONGEST` selects, for each gene, the transcript with the longest feature. For `FeatureType.UTR3`, this is the transcript with the longest 3' UTR. `PerGene.UNION` merges the ranges of the transcripts of a gene. `Reference.from_directory(path)` opens the one `.sqlite` file and the one `.2bit` or `.fa.gz` file of a directory. `Reference.from_gtf(gtf, genome)` reads a GTF file instead of an EnsDb file.
 
-[`src/seedmatch/r-map.md`](src/seedmatch/r-map.md) gives the Python name of each R function, and the changes of the arguments.
+[`src/seedmatch/r-map.md`](https://github.com/inflexa-ai/seedmatch/blob/main/src/seedmatch/r-map.md) gives the Python name of each R function, and the changes of the arguments.
 
 ## Other analyses
 
@@ -387,7 +387,7 @@ seedmatch is faster than SeedMatchR, and its process uses less memory. The table
 | Speedup over SeedMatchR | 47× to 54× | 7.6× to 8.1× | 1× |
 | Peak resident memory of the process | 137 to 140 MiB | 135 to 136 MiB | 432 to 443 MiB |
 
-[`docs/performance.md`](docs/performance.md) gives the versions, the commands that measure these values, and the time of each search of `full_search`.
+[`docs/performance.md`](https://github.com/inflexa-ai/seedmatch/blob/main/docs/performance.md) gives the versions, the commands that measure these values, and the time of each search of `full_search`.
 
 ## Scope
 
@@ -462,8 +462,8 @@ uv run pytest --cov
 
 `tools/golden/README.md` tells how to make the R golden files again.
 
-[`CONTRIBUTING.md`](CONTRIBUTING.md) gives the rules for a contribution. To report a security problem, obey [`SECURITY.md`](SECURITY.md).
+[`CONTRIBUTING.md`](https://github.com/inflexa-ai/seedmatch/blob/main/CONTRIBUTING.md) gives the rules for a contribution. To report a security problem, obey [`SECURITY.md`](https://github.com/inflexa-ai/seedmatch/blob/main/SECURITY.md).
 
 ## License
 
-seedmatch uses the MIT License, the same license as SeedMatchR. See [`LICENSE`](LICENSE).
+seedmatch uses the MIT License, the same license as SeedMatchR. See [`LICENSE`](https://github.com/inflexa-ai/seedmatch/blob/main/LICENSE).
