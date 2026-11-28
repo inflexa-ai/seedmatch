@@ -50,7 +50,7 @@ def bad_entry_headings(text: str) -> list[str]:
     return [line for line in headings if not re.fullmatch(r"## D-\d{3}: \S.*", line)]
 
 
-@pytest.mark.parametrize("name", ["divergences.md", "r-map.md"])
+@pytest.mark.parametrize("name", ["divergences.md", "guide.md", "r-map.md"])
 def test_the_installed_package_holds_the_document(name):
     assert importlib.resources.files("seedmatch").joinpath(name).is_file()
 

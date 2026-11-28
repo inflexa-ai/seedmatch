@@ -9,13 +9,15 @@ seedmatch is a Python port of [SeedMatchR](https://github.com/tacazares/SeedMatc
 
 ## Set up the project
 
-Install [uv](https://docs.astral.sh/uv/), [rustup](https://rustup.rs), and a C linker, `cc`. On macOS, `xcode-select --install` installs the linker. uv installs the correct Python version and the dependencies. rustup installs the Rust version of `rust-toolchain.toml`, and `uv sync` builds the Rust extension:
+Install [uv](https://docs.astral.sh/uv/), [rustup](https://rustup.rs), and a C linker, `cc`. On macOS, `xcode-select --install` installs the linker. On Debian or Ubuntu, `apt install build-essential` installs it. uv installs the correct Python version and the dependencies. rustup installs the Rust version of `rust-toolchain.toml`, and `uv sync` builds the Rust extension:
 
 ```bash
 git clone https://github.com/inflexa-ai/seedmatch.git
 cd seedmatch
 uv sync
 ```
+
+`uv sync` builds the extension again after a change of a Rust file. A cargo that does not come from rustup must be Rust 1.88 or later.
 
 ## Do the checks
 
@@ -32,6 +34,8 @@ PYO3_PYTHON="$PWD/.venv/bin/python" cargo clippy --manifest-path rust/Cargo.toml
 ```
 
 The feature `python` of the crate builds PyO3, thus clippy needs the Python interpreter of the environment in `PYO3_PYTHON`.
+
+To measure the coverage, run `uv run pytest --cov`.
 
 `uv sync` installs the versions of the inflexa sandbox, which `constraint-dependencies` in `pyproject.toml` pins. The CI also runs the tests with the latest versions, for example pandas 3. To do this test on your machine, run these commands:
 
@@ -63,7 +67,7 @@ If the variable is not set, each of these tests skips with the reason `SEEDMATCH
 - **Divergences.** If a change makes a result different from SeedMatchR, add an entry to `src/seedmatch/divergences.md`. Give each of the six fields of the entry. Put the ID of the entry in the name of the test, for example `test_D001_...`.
 - **No network in the core.** The core reads each resource from a path. Network access belongs only in `seedmatch.fetch`.
 - **Tests.** A test covers each change of behavior. For a bug fix, write the test that fails before the fix.
-- **Documentation.** If a user can see the change, update `README.md` or the documents in `docs/`.
+- **Documentation.** If a user can see the change, update `README.md`, `src/seedmatch/guide.md`, or the documents in `docs/`.
 
 ## Make a pull request
 

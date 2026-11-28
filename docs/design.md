@@ -281,7 +281,7 @@ The unrounded areas of R depend on the platform. R 4.5.3 on arm64 macOS uses a f
 - For KS, `GREATER` means that the target ECDF is above the background ECDF. Thus the target values are lower.
 - For WILCOXON, `GREATER` means that the target values are higher.
 - On the test data (`ecdf.tsv`), the target genes have lower values. KS `greater` gives p = 1.04e-4, and WILCOXON `greater` gives p = 0.9996. WILCOXON `less` gives p = 3.9e-4.
-- The port keeps the default of R. The docstring of `ecdf_test` and the README give the direction.
+- The port keeps the default of R. The docstring of `ecdf_test` and `src/seedmatch/guide.md` give the direction.
 
 ### PR and ROC curves
 
@@ -670,7 +670,7 @@ A test runs each Python example in `README.md`. The example of "Public API examp
 - mypy with `--strict`. The one override makes mypy skip the missing types of scipy.
 - cargo checks the crate in `rust/`: `cargo test`, `cargo fmt --check`, and `cargo clippy --all-targets --all-features -- -D warnings`. `rust-toolchain.toml` pins the Rust version, with rustfmt and clippy.
 - maturin builds the extension. `uv sync` and `uv run` build it again after a change of a Rust file.
-- `README.md` gives the commands: `uv run ruff check`, `uv run ruff format --check`, `uv run mypy`, `uv run pytest`, and the cargo checks.
+- `CONTRIBUTING.md` gives the commands: `uv run ruff check`, `uv run ruff format --check`, `uv run mypy`, `uv run pytest`, and the cargo checks.
 
 ## Delivery order
 

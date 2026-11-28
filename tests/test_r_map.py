@@ -12,6 +12,7 @@ from seedmatch.resources import Group, lookup
 
 ROOT = Path(__file__).parents[1]
 R_MAP = ROOT / "src" / "seedmatch" / "r-map.md"
+GUIDE = ROOT / "src" / "seedmatch" / "guide.md"
 README = ROOT / "README.md"
 NAMESPACE = ROOT / "tests" / "data" / "SeedMatchR.NAMESPACE"
 TICK = re.compile(r"`([^`]+)`")
@@ -138,9 +139,9 @@ def test_each_python_name_of_the_r_map_exists_D014():
 
 
 @pytest.mark.parametrize("module_name", public_modules())
-def test_each_public_name_is_in_the_r_map_or_the_readme(module_name):
+def test_each_public_name_is_in_the_r_map_the_guide_or_the_readme(module_name):
     module = importlib.import_module(module_name)
-    ticks = code_spans(R_MAP) + code_spans(README)
+    ticks = code_spans(R_MAP) + code_spans(GUIDE) + code_spans(README)
     imports = readme_imports()
     missing = []
     for name in module.__all__:
