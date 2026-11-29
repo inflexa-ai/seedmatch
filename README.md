@@ -303,7 +303,7 @@ seedmatch-fetch trrust human data/trrust
 # The STRING protein links of one NCBI taxon.
 seedmatch-fetch string 10116 data/string
 
-# One line for each file: the group, the key, the file name, the size in bytes, and the description.
+# One line for each file: group, key, file name, version, size in bytes, SHA-256 digest, URL, license, and description.
 seedmatch-fetch list
 ```
 

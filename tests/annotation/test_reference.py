@@ -321,11 +321,11 @@ def test_from_directory_without_a_file_of_either_kind_in_an_empty_directory_rais
 
 
 def test_from_directory_lists_only_the_first_files_of_a_large_directory(tmp_path):
-    for number in range(1, 13):
+    for number in range(1, 23):
         (tmp_path / f"file{number:02d}.txt").write_text("not a candidate")
     (tmp_path / "subdir").mkdir()
-    listed = ", ".join(f"file{number:02d}.txt" for number in range(1, 11))
-    message = f"the directory has these files: {listed}, ..."
+    listed = ", ".join(f"file{number:02d}.txt" for number in range(1, 21))
+    message = f"the directory has these files: {listed}, ... and 2 more"
     with pytest.raises(InputError, match=re.escape(message)) as raised:
         Reference.from_directory(tmp_path)
     assert "subdir" not in str(raised.value)

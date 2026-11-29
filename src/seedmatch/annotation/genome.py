@@ -9,12 +9,11 @@ from typing import Final, Self
 import numpy as np
 from numpy.typing import NDArray
 
-from seedmatch._checks import as_limit
+from seedmatch._checks import as_limit, listed_items
 from seedmatch._io import local_path
 from seedmatch.errors import InputError
 from seedmatch.sequence.alphabet import decode_dna
 
-_LISTED_CONTIGS: Final = 10
 _MITOCHONDRIAL: Final = {"chrM": "MT", "MT": "chrM"}
 
 
@@ -34,10 +33,8 @@ def outside_contig_error(place: str, first: int, last: int, length: int) -> Inpu
 
 
 def listed_names(names: Iterable[str]) -> str:
-    """Return the first names in sorted order as text for an error message, with `...` for more."""
-    ordered = sorted(names)
-    listed = ", ".join(ordered[:_LISTED_CONTIGS])
-    return f"{listed}, ..." if len(ordered) > _LISTED_CONTIGS else listed
+    """Return up to 20 sorted names for an error message, with the count of any remaining names."""
+    return listed_items(sorted(names))
 
 
 class Genome(ABC):

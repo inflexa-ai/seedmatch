@@ -11,7 +11,7 @@ Each entry has a heading in the form `## D-NNN: <title>`. The entry has these fi
 - Reason: the reason for the change.
 - Test: the test that keeps the new behavior. The name or the docstring of the test contains the ID.
 
-The IDs of the known divergences have the same order as the rows of the table in `docs/design.md`, section "Divergences (defect fixes)". A new divergence gets the next free ID.
+Each entry has a stable ID in ascending order, from `D-001`. A new divergence gets the next free ID.
 
 ## Entries
 
@@ -25,7 +25,7 @@ The IDs of the known divergences have the same order as the rows of the table in
   - `vmatchPattern2("ACGAACG", DNAStringSet(c(a = "TTTTACGAACGTTTT")), max.mismatch = 1, min.mismatch = 1)` returns `5-11`, an exact match. `vcountPattern` with the same arguments returns 0.
   - If the pattern is not longer than `max.mismatch`, the C code sends "indels" to the mismatch search, and this search applies `min.mismatch` (`_match_pattern_XString`, `src/match_pattern.c` of Biostrings 2.78.0). For example, `vmatchPattern2("AC", DNAStringSet(c(a = "AC")), max.mismatch = 2, min.mismatch = 1)` returns `0-1` and `2-3`, but not `1-2`. Thus `vmatchPattern2` ignores `with.indels` and `min.mismatch` only for a pattern longer than `max.mismatch`.
   - `SeedMatchR` has the default `with.indels = TRUE` (`R/SeedMatchR.R:78`). Its `iranges` mode passes this value to `vmatchPattern` (`R/SeedMatchR.R:128-133`). If `max.mismatch` is greater than 0, the `iranges` mode stops with the same error.
-- New behavior: `find_matches` and `count_matches` obey search rules 2, 4, 5, and 6 of `docs/design.md` for the same `SearchOptions`. If `indels` is off, the ranges are the mismatch matches, and `min_mismatch` applies. If `indels` is on and `max_mismatch` is greater than 0, the ranges are the indel matches. `SearchOptions` raises `InputError` for `min_mismatch` above 0 with `indels` on.
+- New behavior: `find_matches` and `count_matches` obey search rules 2, 4, 5, and 6 of `guide.md` in this package for the same `SearchOptions`. If `indels` is off, the ranges are the mismatch matches, and `min_mismatch` applies. If `indels` is on and `max_mismatch` is greater than 0, the ranges are the indel matches. `SearchOptions` raises `InputError` for `min_mismatch` above 0 with `indels` on.
 - Reason: A caller who sets `with.indels` or `min.mismatch` expects the ranges to obey them, as the counts do. In R, the ranges and the counts of one call can disagree.
 - Test: `test_ranges_obey_the_indels_flag_D001` and `test_ranges_obey_min_mismatch_D001` in `tests/search/test_api.py`.
 

@@ -39,7 +39,8 @@ def _shuffled_guides(guide: Guide, count: int, generator: np.random.Generator) -
 
 
 def _result_table(shuffles: int, genes: int) -> NDArray[np.int32]:
-    return np.empty((shuffles, genes), dtype=np.int32)
+    # np.full writes each page at allocation time, so an out-of-memory call fails before the work.
+    return np.full((shuffles, genes), -1, dtype=np.int32)
 
 
 def _is_count(values: NDArray[np.float64]) -> NDArray[np.bool_]:
