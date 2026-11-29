@@ -1,0 +1,156 @@
+name: Benchmark
+
+# Manual-only cross-platform benchmark workflow (Linux x86_64, Linux aarch64, macOS arm64).
+# Trigger from Actions -> Benchmark -> Run workflow, or via:
+#   gh workflow run benchmark.yml -f builds="rnor7 hg38" -f repeats=5 -f include_r=true
+on:
+  workflow_dispatch:
+    inputs:
+      builds:
+        description: "Space-separated reference builds to benchmark (e.g. 'rnor7 hg38')"
+        required: false
+        default: "rnor7 hg38"
+        type: string
+      repeats:
+        description: "Number of timed repeats after warmup"
+        required: false
+        default: "5"
+        type: string
+      tiling_guides:
+        description: "Number of candidate guides for library tiling throughput"
+        required: false
+        default: "100"
+        type: string
+      include_r:
+        description: "Also install R + SeedMatchR (commit 2fc0c4f) and run head-to-head comparison"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: benchmark (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: linux-x86_64, os: ubuntu-latest }
+          - { label: linux-aarch64, os: ubuntu-24.04-arm }
+          - { label: macos-arm64, os: macos-latest }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install the Rust toolchain
+        run: rustup toolchain install
+
+      - name: Install seedmatch (release wheel build)
+        run: |
+          uv sync --locked
+          uv build --wheel --out-dir dist
+          uv pip install --force-reinstall --no-deps dist/*.whl
+
+      - name: Fetch pinned references
+        env:
+          BUILDS: ${{ inputs.builds }}
+        run: |
+          for build in $BUILDS; do
+            uv run seedmatch-fetch reference "$build" "tmp/refs/$build"
+          done
+
+      - name: Install R and SeedMatchR (Linux)
+        if: ${{ inputs.include_r && runner.os == 'Linux' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            r-base r-base-dev time libcurl4-openssl-dev libssl-dev libxml2-dev \
+            libfontconfig1-dev libharfbuzz-dev libfribidi-dev libfreetype6-dev \
+            libpng-dev libtiff5-dev libjpeg-dev
+          mkdir -p tmp/rlib
+          R_LIBS_USER="$PWD/tmp/rlib" Rscript --vanilla -e '
+            options(repos = c(CRAN = "https://cloud.r-project.org"), Ncpus = parallel::detectCores())
+            lib <- Sys.getenv("R_LIBS_USER")
+            install.packages(c("BiocManager", "remotes"), lib = lib)
+            BiocManager::install(c("Biostrings", "GenomicRanges", "IRanges", "S4Vectors", "XVector", "GenomicFeatures", "ensembldb", "AnnotationHub", "AnnotationFilter"), lib = lib, update = FALSE, ask = FALSE)
+            install.packages(c("dplyr", "ggplot2", "tibble", "stringr", "gt", "twosamples", "gtools", "Matrix", "caTools"), lib = lib)
+            remotes::install_github("tacazares/SeedMatchR@2fc0c4f", lib = lib, dependencies = FALSE, upgrade = "never")
+          '
+
+      - name: Install R and SeedMatchR (macOS)
+        if: ${{ inputs.include_r && runner.os == 'macOS' }}
+        run: |
+          brew install r
+          mkdir -p tmp/rlib
+          R_LIBS_USER="$PWD/tmp/rlib" Rscript --vanilla -e '
+            options(repos = c(CRAN = "https://cloud.r-project.org"), Ncpus = parallel::detectCores())
+            lib <- Sys.getenv("R_LIBS_USER")
+            install.packages(c("BiocManager", "remotes"), lib = lib)
+            BiocManager::install(c("Biostrings", "GenomicRanges", "IRanges", "S4Vectors", "XVector", "GenomicFeatures", "ensembldb", "AnnotationHub", "AnnotationFilter"), lib = lib, update = FALSE, ask = FALSE)
+            install.packages(c("dplyr", "ggplot2", "tibble", "stringr", "gt", "twosamples", "gtools", "Matrix", "caTools"), lib = lib)
+            remotes::install_github("tacazares/SeedMatchR@2fc0c4f", lib = lib, dependencies = FALSE, upgrade = "never")
+          '
+
+      - name: Run publication benchmark suite
+        env:
+          BUILDS: ${{ inputs.builds }}
+          REPEATS: ${{ inputs.repeats }}
+          TILING_GUIDES: ${{ inputs.tiling_guides }}
+          INCLUDE_R: ${{ inputs.include_r }}
+        run: |
+          r_args=()
+          if [ "$INCLUDE_R" = "true" ]; then
+            r_args=(--include-r --r-lib "$PWD/tmp/rlib")
+          fi
+          # shellcheck disable=SC2086
+          uv run python tools/perf/benchmark.py run \
+            --refs-dir tmp/refs \
+            --builds $BUILDS \
+            --repeats "$REPEATS" \
+            --tiling-guides "$TILING_GUIDES" \
+            --out-dir "tmp/bench/${{ matrix.label }}" \
+            "${r_args[@]}"
+          cat "tmp/bench/${{ matrix.label }}/benchmark.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmark-${{ matrix.label }}
+          path: |
+            tmp/bench/${{ matrix.label }}/benchmark.json
+            tmp/bench/${{ matrix.label }}/benchmark.md
+
+  summary:
+    name: combined summary
+    needs: benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: tmp/bench
+
+      - name: Generate combined cross-platform table
+        run: |
+          python3 tools/perf/benchmark.py summarize \
+            tmp/bench/*/benchmark.json \
+            --out tmp/bench/summary.md
+          cat tmp/bench/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmark-summary
+          path: tmp/bench/summary.md
