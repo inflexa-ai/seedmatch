@@ -108,8 +108,19 @@ def _only_key(group: Group, registry: Sequence[Entry]) -> str:
 def _list(registry: Sequence[Entry]) -> None:
     for entry in registry:
         for resource in entry.resources:
-            fields = (entry.group.value, entry.key, resource.name, str(resource.size))
-            sys.stdout.write("\t".join((*fields, entry.description)) + "\n")
+            fields = (
+                entry.group.value,
+                entry.key,
+                resource.name,
+                resource.version,
+                str(resource.size),
+                resource.sha256,
+                resource.url,
+                resource.license,
+                entry.description,
+            )
+            sys.stdout.write("\t".join(fields) + "\n")
+            sys.stdout.flush()
 
 
 def _fetch(entry: Entry, dest: str, opts: FetchOpts) -> None:

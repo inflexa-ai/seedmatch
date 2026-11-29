@@ -1,7 +1,7 @@
 import ast
 import importlib.resources
 import re
-import subprocess
+import subprocess  # noqa: TID251
 import sys
 import tomllib
 from pathlib import Path

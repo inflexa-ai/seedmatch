@@ -5,7 +5,7 @@ import operator
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from enum import Enum
-from typing import SupportsIndex
+from typing import Final, SupportsIndex
 
 import numpy as np
 import pandas as pd
@@ -13,6 +13,17 @@ from numpy.typing import NDArray
 
 from seedmatch._io import INT64_MAX, limit_text
 from seedmatch.errors import InputError
+
+MAX_LISTED: Final = 20
+
+
+def listed_items(values: Iterable[str], *, limit: int = MAX_LISTED) -> str:
+    """Return up to `limit` values separated by commas, with the count of any remaining values."""
+    items = list(values)
+    if len(items) <= limit:
+        return ", ".join(items)
+    shown_items = ", ".join(items[:limit])
+    return f"{shown_items}, ... and {len(items) - limit} more"
 
 
 def shown(value: object) -> str:

@@ -36,14 +36,16 @@ class Group(StrEnum):
 
 @dataclass(frozen=True)
 class Resource:
-    """One file of an upstream source, with the size and the SHA-256 digest that it must have."""
+    """One file of an upstream source, with its pinned size, digest, version, and license."""
 
     url: str
     size: int
     sha256: str
+    version: str = ""
+    license: str = ""
 
     def __post_init__(self) -> None:
-        """Reject a file name, a size, or a digest that a download cannot use."""
+        """Reject a file name, a size, a digest, a version, or a license that is not valid."""
         if self.name in _NOT_A_FILE_NAME:
             message = (
                 f"{self.url!r} file name {self.name!r} is not valid; "
@@ -58,6 +60,8 @@ class Resource:
                 "expected 64 lowercase hexadecimal digits"
             )
             raise InputError(message)
+        as_text(f"{self.url!r} version", self.version)
+        as_text(f"{self.url!r} license", self.license)
 
     @property
     def name(self) -> str:
@@ -75,19 +79,33 @@ class Entry:
     resources: tuple[Resource, ...]
 
 
-def _hub(path: str, size: int, sha256: str) -> Resource:
-    return Resource(_ANNOTATION_HUB + path, size, sha256)
+_ENSEMBL_LICENSE: Final = "Ensembl open data (no restrictions)"
+_GEO_SIRNA_LICENSE: Final = "NCBI GEO public data (CC-BY-4.0 paper)"
+_MIRDB_LICENSE: Final = "miRDB citation policy (https://mirdb.org/policy.html)"
+_TRRUST_LICENSE: Final = "CC-BY-SA-4.0"
+_STRING_LICENSE: Final = "CC-BY-4.0"
+
+
+def _hub(path: str, size: int, sha256: str, version: str) -> Resource:
+    return Resource(_ANNOTATION_HUB + path, size, sha256, version=version, license=_ENSEMBL_LICENSE)
 
 
 def _string(taxon: str, size: int, sha256: str) -> Resource:
     name = f"{taxon}.protein.links.v{STRING_VERSION}.txt.gz"
-    return Resource(f"{_STRING_DOWNLOADS}protein.links.v{STRING_VERSION}/{name}", size, sha256)
+    return Resource(
+        f"{_STRING_DOWNLOADS}protein.links.v{STRING_VERSION}/{name}",
+        size,
+        sha256,
+        version=STRING_VERSION,
+        license=_STRING_LICENSE,
+    )
 
 
 _RNOR7_2BIT: Final = _hub(
     "ensembl/release-107/fasta/rattus_norvegicus/dna/Rattus_norvegicus.mRatBN7.2.dna_sm.toplevel.2bit",
     661989722,
     "73eacccd66a8843cced837d0cb0a272b42b7214b4a7c62a3c48963509ea914f3",
+    "Ensembl 107 / mRatBN7.2 (AH106786)",
 )
 
 REGISTRY: Final[tuple[Entry, ...]] = (
@@ -100,11 +118,13 @@ REGISTRY: Final[tuple[Entry, ...]] = (
                 "ensembl/release-107/fasta/homo_sapiens/dna/Homo_sapiens.GRCh38.dna.primary_assembly.2bit",
                 774952244,
                 "6464ece374014a850de7da50bfaab5083b73197bdeb1393731065b6ab7560be6",
+                "Ensembl 107 / GRCh38 (AH106283)",
             ),
             _hub(
                 "AHEnsDbs/v109/EnsDb.Hsapiens.v109.sqlite",
                 445898752,
                 "a3d9a352b0bc07ac6f27e89df31308ff8ead36380608644cc5939de3212b8253",
+                "Ensembl 109 / GRCh38 (AH109606)",
             ),
         ),
     ),
@@ -117,11 +137,13 @@ REGISTRY: Final[tuple[Entry, ...]] = (
                 "ensembl/release-107/fasta/mus_musculus/dna/Mus_musculus.GRCm39.dna.primary_assembly.2bit",
                 682060023,
                 "eac802b955d7885f0eb620ba5d49f119397bf5c630593e20d16f0f5bf3d4e8e9",
+                "Ensembl 107 / GRCm39 (AH106440)",
             ),
             _hub(
                 "AHEnsDbs/v109/EnsDb.Mmusculus.v109.sqlite",
                 269914112,
                 "6d2efcbfd5d3cb14ba2037d67583e1d4027b1eba81d489a9a4938f948107a7c2",
+                "Ensembl 109 / GRCm39 (AH109655)",
             ),
         ),
     ),
@@ -134,11 +156,13 @@ REGISTRY: Final[tuple[Entry, ...]] = (
                 "ensembl/release-102/fasta/mus_musculus/dna/Mus_musculus.GRCm38.dna.primary_assembly.2bit",
                 682724912,
                 "b12e356f498d74a8af43e374d3240ab058d1d6b9f76baefb277d5edb469f488a",
+                "Ensembl 102 / GRCm38 (AH88475)",
             ),
             _hub(
                 "AHEnsDbs/v102/EnsDb.Mmusculus.v102.sqlite",
                 265134080,
                 "b8b915e96131fadf494d3f7a79e9e7b31a54aa002cc60e4ba2278797a2ce0c08",
+                "Ensembl 102 / GRCm38 (AH89211)",
             ),
         ),
     ),
@@ -151,11 +175,13 @@ REGISTRY: Final[tuple[Entry, ...]] = (
                 "ensembl/release-104/fasta/rattus_norvegicus/dna/Rattus_norvegicus.Rnor_6.0.dna_sm.toplevel.2bit",
                 718742859,
                 "e5eb2cd9a17d8f52c33d07bb423085addbc74a3c5ec3b1b2a8f2c6eb0ef6a4ee",
+                "Ensembl 104 / Rnor_6.0 (AH93578)",
             ),
             _hub(
                 "AHEnsDbs/v104/EnsDb.Rnorvegicus.v104.sqlite",
                 117067776,
                 "174312139350c7cb86af5fd82c9758c98c4fe43d6f75ca21797f2c154fa1bdae",
+                "Ensembl 104 / Rnor_6.0 (AH95846)",
             ),
         ),
     ),
@@ -169,6 +195,7 @@ REGISTRY: Final[tuple[Entry, ...]] = (
                 "AHEnsDbs/v109/EnsDb.Rnorvegicus.v109.sqlite",
                 179650560,
                 "2453c59e1054157798df5a4114650911d046b5f7795af91a6a2171614ba0289b",
+                "Ensembl 109 / mRatBN7.2 (AH109732)",
             ),
         ),
     ),
@@ -182,6 +209,7 @@ REGISTRY: Final[tuple[Entry, ...]] = (
                 "AHEnsDbs/v113/EnsDb.Rnorvegicus.v113.sqlite",
                 182464512,
                 "ed63640b3d6d4cd7d26f1410a0746c341a17f7d8028df03db8dc772e77faff89",
+                "Ensembl 113 / mRatBN7.2 (AH119437)",
             ),
         ),
     ),
@@ -194,16 +222,22 @@ REGISTRY: Final[tuple[Entry, ...]] = (
                 f"{_GEO_SIRNA}GSE184929_Fig3-TTR-2_groupD1_30mkg.vs.Mock.DESeq2.txt.gz",
                 1124255,
                 "c418c8aebd2138b892d91a0ca0a99952b083dd71f1043533d2c35045b2551142",
+                version="GSE184929 (2022-06-01)",
+                license=_GEO_SIRNA_LICENSE,
             ),
             Resource(
                 f"{_GEO_SIRNA}GSE184929_Fig3-TTR-2_groupD4_30mkg.vs.Mock.DESeq2.txt.gz",
                 1085045,
                 "a2e39fb9215aa647ffd8b6e7e4e491fffccf438e8f706e826e24c88313624696",
+                version="GSE184929 (2022-06-01)",
+                license=_GEO_SIRNA_LICENSE,
             ),
             Resource(
                 f"{_GEO_SIRNA}GSE184929_Fig3-TTR-1_groupD1_10mkg.vs.Mock.DESeq2.txt.gz",
                 1094976,
                 "97598daf5670d94875149cca0a3afebb7309758e41c99c35bb10274498186248",
+                version="GSE184929 (2022-06-01)",
+                license=_GEO_SIRNA_LICENSE,
             ),
         ),
     ),
@@ -216,6 +250,8 @@ REGISTRY: Final[tuple[Entry, ...]] = (
                 "https://mirdb.org/download/miRDB_v6.0_prediction_result.txt.gz",
                 59483982,
                 "446636d2182212f44ff91623f1429f7922f9575b82226962a6213d592a7e109d",
+                version="6.0",
+                license=_MIRDB_LICENSE,
             ),
         ),
     ),
@@ -228,6 +264,8 @@ REGISTRY: Final[tuple[Entry, ...]] = (
                 f"{_TRRUST}trrust_rawdata.human.tsv",
                 297659,
                 "9b909319ccc8e36588b5a1bd3640e0dfba03936c6fc154cc4304d742bec11bed",
+                version="2.0",
+                license=_TRRUST_LICENSE,
             ),
         ),
     ),
@@ -240,6 +278,8 @@ REGISTRY: Final[tuple[Entry, ...]] = (
                 f"{_TRRUST}trrust_rawdata.mouse.tsv",
                 220353,
                 "4847c960c7c2ce0173b056184137b1cc71e8d61d1b1edc825247504ad882dd55",
+                version="2.0",
+                license=_TRRUST_LICENSE,
             ),
         ),
     ),

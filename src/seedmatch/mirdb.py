@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 
-from seedmatch._checks import concatenate_and_clear, shown
+from seedmatch._checks import concatenate_and_clear, listed_items, shown
 from seedmatch._io import local_path, open_text
 from seedmatch._lines import (
     field_lines,
@@ -148,7 +148,7 @@ class _Rows:
             message = f"{source!r}: the file has no line; expected miRDB lines"
             raise InputError(message)
         if wanted is not None and wanted not in self.species:
-            codes = ", ".join(sorted(self.species))
+            codes = listed_items(sorted(self.species))
             message = f"{source!r}: no row has the species {wanted!r}; expected one of {codes}"
             raise InputError(message)
         ids = list(self.ids)

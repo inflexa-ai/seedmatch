@@ -1,7 +1,7 @@
 """The public search: count the matches of a pattern, or find their ranges.
 
-The functions obey the search rules of `docs/design.md`. The counts and the ranges of one call come
-from the same kernel, so they agree.
+The functions obey the search rules of `guide.md` in this package. The counts and the ranges of one
+call come from the same kernel, so they agree.
 """
 
 from dataclasses import dataclass

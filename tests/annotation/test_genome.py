@@ -93,20 +93,20 @@ def test_unknown_contig_lists_the_contigs_in_sorted_order():
         Names(["X", "2", "1"]).codes("Y", 1, 1)
 
 
-def test_unknown_contig_lists_only_the_first_ten_contigs():
-    names = [f"c{number:02d}" for number in range(12, 0, -1)]
-    listed = ", ".join(f"c{number:02d}" for number in range(1, 11))
-    message = f"contig 'Y' is not in the genome; expected one of {listed}, ..."
+def test_unknown_contig_lists_only_the_first_twenty_contigs_with_remaining_count():
+    names = [f"c{number:02d}" for number in range(25, 0, -1)]
+    listed = ", ".join(f"c{number:02d}" for number in range(1, 21))
+    message = f"contig 'Y' is not in the genome; expected one of {listed}, ... and 5 more"
     with pytest.raises(InputError, match=re.escape(message)) as raised:
         Names(names).codes("Y", 1, 1)
-    assert "c11" not in str(raised.value)
+    assert "c21" not in str(raised.value)
 
 
-def test_unknown_contig_with_ten_contigs_lists_all_of_them_without_an_ellipsis():
-    names = [f"c{number:02d}" for number in range(1, 11)]
+def test_unknown_contig_with_twenty_contigs_lists_all_of_them_without_an_ellipsis():
+    names = [f"c{number:02d}" for number in range(1, 21)]
     with pytest.raises(InputError) as raised:
         Names(names).codes("Y", 1, 1)
-    assert str(raised.value).endswith("c09, c10")
+    assert str(raised.value).endswith("c19, c20")
 
 
 def test_unknown_contig_raises_for_an_empty_range_too():

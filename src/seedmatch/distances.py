@@ -84,7 +84,8 @@ def match_distances(
     later = np.repeat(np.cumsum(sizes), sizes) - np.arange(len(order)) - 1
     pairs = sizes * (sizes - 1) // 2
 
-    distance = np.empty(int(pairs.sum()), dtype=np.float64)
+    # np.full writes each page at allocation time, so an out-of-memory call fails before the loop.
+    distance = np.full(int(pairs.sum()), np.nan, dtype=np.float64)
     position = 0
     rows = np.flatnonzero(later)
     for row, count in zip(rows.tolist(), later[rows].tolist(), strict=True):

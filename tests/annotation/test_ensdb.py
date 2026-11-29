@@ -824,12 +824,12 @@ def test_genome_without_an_agreeing_contig_raises(tmp_path):
 
 
 def test_genome_without_an_agreeing_contig_lists_some_names_of_each(tmp_path):
-    lengths = {f"contig{number:02d}": 5 for number in range(1, 13)}
+    lengths = {f"contig{number:02d}": 5 for number in range(1, 23)}
     genome = write_genome(tmp_path, lengths)
     with pytest.raises(InputError) as raised:
         Reference.from_paths(ensdb=ENSDB, genome=genome)
-    listed = ", ".join(sorted(lengths)[:10])
-    assert f"genome contigs: {listed}, ..." in str(raised.value)
+    listed = ", ".join(sorted(lengths)[:20])
+    assert f"genome contigs: {listed}, ... and 2 more" in str(raised.value)
 
 
 @pytest.mark.parametrize("failure", ["length", "format"])

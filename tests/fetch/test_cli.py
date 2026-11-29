@@ -139,10 +139,21 @@ def test_list_prints_each_resource(capsys):
     assert err == ""
     lines = out.splitlines()
     assert len(lines) == sum(len(entry.resources) for entry in REGISTRY)
-    assert all(len(line.split("\t")) == 5 for line in lines)
-    trrust_human = "trrust\thuman\ttrrust_rawdata.human.tsv\t297659\t"
-    assert trrust_human + "TRRUST v2 transcription factor targets, human" in lines
-    sizes = {name: size for _, _, name, size, _ in (line.split("\t") for line in lines)}
+    rows = [line.split("\t") for line in lines]
+    assert all(len(row) == 9 for row in rows)
+    trrust_row = next(row for row in rows if row[0] == "trrust" and row[1] == "human")
+    assert trrust_row == [
+        "trrust",
+        "human",
+        "trrust_rawdata.human.tsv",
+        "2.0",
+        "297659",
+        "9b909319ccc8e36588b5a1bd3640e0dfba03936c6fc154cc4304d742bec11bed",
+        "https://www.grnpedia.org/trrust/data/trrust_rawdata.human.tsv",
+        "CC-BY-SA-4.0",
+        "TRRUST v2 transcription factor targets, human",
+    ]
+    sizes = {row[2]: row[4] for row in rows}
     assert sizes["EnsDb.Rnorvegicus.v109.sqlite"] == "179650560"
 
 

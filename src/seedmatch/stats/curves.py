@@ -67,7 +67,8 @@ def pr_curve(scores: ArrayLike, labels: ArrayLike) -> PrCurve:
     """Return the PR curve of the scores, as `pr.curve` of PRROC 1.4 does for hard labels.
 
     A label of 1 or True is a positive, and a higher score ranks a gene higher. The areas and the
-    rows obey the rules of "PR and ROC curves" in `docs/design.md`. `curve` goes from the recall 1
+    rows obey the rules of "Search and curve rules" in `guide.md` in this package. `curve` goes from
+    the recall 1
     to the recall 0. It has a row for each distinct score. It has more rows between two points
     with a large step, at the recall step min(1, P / 100) / P for P positives. The `threshold` of a
     row is the score of its point. The first row and the last row copy the precision and the

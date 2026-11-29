@@ -43,7 +43,7 @@ If a gene has more than one sequence, make the set with `SequenceSet.from_record
 
 The default alternative `GREATER` has another meaning for `EcdfTest.KS` and for `EcdfTest.WILCOXON`. With KS, a small p-value shows that the target values are lower. With WILCOXON, a small p-value shows that the target values are higher. To find lower target values with WILCOXON, set `alternative=Alternative.LESS`. Import `Alternative` from `seedmatch`.
 
-In the test table of the repository (`tests/data/DESEQ2_results.tsv`), the genes with a seed match have lower values. The table has a column `mer7m8`. With this column and without `filter_de`, KS with `GREATER` gives p = 1.04e-4, but WILCOXON with `GREATER` gives p = 0.9996. WILCOXON with `Alternative.LESS` gives the small p-value 3.9e-4. If the first example of the README reads `tests/data/Test_seqs.fa` and the test table without its column `mer7m8`, the p-values are 0.0011, 0.9986, and 0.0015, as in R.
+On the Ttr D1 example data of SeedMatchR (Schlegel et al., 2022), the genes with a seed match have lower values. With the pre-annotated `mer7m8` column and without `filter_de`, KS with `GREATER` gives p = 1.04e-4, but WILCOXON with `GREATER` gives p = 0.9996, and WILCOXON with `Alternative.LESS` gives p = 3.9e-4. With counts computed directly from the sequences and the filtered table, the p-values are 0.0011, 0.9986, and 0.0015, as in R.
 
 ## The annotation
 
@@ -142,9 +142,9 @@ These figures differ from the figures of R:
 
 ## The resources
 
-The registry in `seedmatch.resources` pins the URL, the size, and the SHA-256 digest of each file. `seedmatch-fetch` downloads a file only through `https`. A download that does not agree with the registry leaves no file. If a file is present and its digest agrees, the command does not download it again. If the digest differs, the command stops with an error and keeps the file.
+The registry in `seedmatch.resources` pins the URL, the version, the size, the SHA-256 digest, and the license of each file. `seedmatch-fetch` downloads a file only through `https`. A download that does not agree with the registry leaves no file. If a file is present and its digest agrees, the command does not download it again. If the digest differs, the command stops with an error and keeps the file.
 
-`python -m seedmatch.fetch` runs the same command. The files of a reference are large, and `seedmatch-fetch list` gives the size of each file.
+`python -m seedmatch.fetch` runs the same command. The files of a reference are large, and `seedmatch-fetch list` prints one tab-separated line for each file: `group`, `key`, `name`, `version`, `size`, `sha256`, `url`, `license`, and `description`.
 
 If `DEST` is absent, the command makes it. For each file, it prints the path, a tab, and `downloaded` or `present` on standard output. Before a download, it prints the file name and the size on standard error. The exit status is 0 for success and 1 for an error. An error prints `seedmatch-fetch: <message>` on standard error.
 
@@ -157,3 +157,45 @@ Use one `DEST` for each reference build. `Reference.from_directory(DEST)` opens 
 Python code can use the registry without the command. `seedmatch.resources.REGISTRY` holds each `seedmatch.resources.Entry`, and an entry holds its files as `seedmatch.resources.Resource` objects. `seedmatch.resources.lookup(group, key)` returns the entry of a `seedmatch.resources.Group` member and a key. `seedmatch.resources.STRING_VERSION` is the pinned STRING version.
 
 `seedmatch.fetch.fetch_resource(resource, dest)` downloads one resource into the directory `dest`, and it returns the path of the file. A failed download raises `seedmatch.fetch.FetchError`. The keyword `opts` takes a `seedmatch.fetch.FetchOpts`, and its field `open_url` is the HTTP client. A client takes a URL and returns a `seedmatch.fetch.HttpResponse`. `seedmatch.fetch.DEFAULT_FETCH_OPTS` uses `seedmatch.fetch.open_url`, a client of `urllib.request`.
+
+## Installation, environment, and threads
+
+Prebuilt `abi3` wheels cover Linux `x86_64`, Linux `aarch64` (`manylinux_2_28`), and macOS `arm64` on Python 3.12 or later. They need no compiler, no R runtime, and no system library beyond standard glibc 2.28+ on Linux or macOS system libraries. Building from the source distribution (sdist) requires a Rust toolchain (Rust 1.88 or later) and a C linker (`cc`).
+
+The core modules write no cache files, open no network connections, and do not modify environment variables. The optional `plot` extra imports `matplotlib`, which caches font metadata in the directory named by `MPLCONFIGDIR` (falling back to a temporary directory if unset; if no cache directory is writable, importing `seedmatch.plot` raises `SeedMatchError` naming `MPLCONFIGDIR`).
+
+Functions that run parallel searches (`full_search`, `full_search_ranges`, `seed_match_report`, `e_value_null`, `wobble_bulge_matches`, `wobble_bulge_null`, `compensatory_sites`) accept `workers: int | None = None`. The default `None` uses the minimum of `os.cpu_count()` (container CPU quota) and the process CPU affinity (`os.process_cpu_count()` on Python 3.13+ or `len(os.sched_getaffinity(0))` on Linux Python 3.12).
+
+## Search and curve rules
+
+### Search rules (Biostrings 2.78.0 parity)
+
+1. Matches overlap (`count_matches("AA", SequenceSet.from_records([("s", "AAAA")]))` gives 3).
+2. With `indels=False` and `max_mismatch > 0`, matches may extend past sequence ends (bases outside the sequence count as mismatches), trying 1-based starts from `2 - m` to `n` for pattern length `m` and sequence length `n`.
+3. `fixed_pattern` and `fixed_subject` control IUPAC ambiguity matching on each side using the 16 × 16 compatibility table.
+4. With `indels=True` and `0 < max_mismatch < m`, each sequence position `j` aligns from the first matching pattern letter `i0` with banded edit-distance DP (`cost = i0 + d <= max_mismatch`), selecting non-nested matches in ascending start/end order via Biostrings held-candidate resolution. When `max_mismatch >= m`, rule 2 applies with `min_mismatch = 0`.
+5. When `max_mismatch == 0`, `indels` is ignored.
+6. `min_mismatch > 0` is permitted only with `indels=False`.
+7. All reported genomic and match coordinates are 1-based and inclusive.
+
+### PR and ROC curve rules
+
+`pr_curve` and `roc_curve` implement hard-label precision–recall (Keilwagen, Grosse, and Grau 2014; Davis and Goadrich 2006) and ROC curves with PRROC 1.4 row/threshold ordering and `log1p` precision preservation (`D-050`).
+
+## Requirements and cost
+
+All core functions require no environment variables and read only explicit local path arguments (or in-memory objects). Measurements below come from an Apple M2 Max (12 CPUs, Python 3.12) on canonical `rnor7` 3' UTRs (18,614 sequences, 17,913,962 bases) unless noted.
+
+| Function(s) | Files / Environment | Time and memory cost | Hard limits & measured cost |
+|---|---|---|---|
+| `count_matches`, `find_matches` | None (in-memory) | Mismatch (`m <= 64`): O((N + S·min(k, m))·(min(k, m) + 1)); Indel (`m <= 64`): O(N + S) reverse-Myers filter + O(m·k) DP at candidates; `m > 64`: scalar fallback; O(1) work memory per block (65,536 bases) | `MAX_PATTERN_LENGTH = 20000` (bounds DP & matches Biostrings); 0.048–0.077 s single-thread per search on `rnor7` |
+| `seed_match_report`, `full_search`, `full_search_ranges` | None (in-memory); `workers` thread pool | Sum of grid searches across `workers` threads; O(S + matches) memory | `0.18–0.20 s` (`workers=None`) / `1.19–1.22 s` (`workers=1`), peak RSS `137–140 MiB` on `rnor7` |
+| `Reference.from_paths`, `Reference.from_directory`, `Reference.from_gtf` | Explicit local EnsDb/GTF and 2bit/FASTA (+ `.fai`/`.gzi`) | EnsDb + 2bit: SQL-filtered & `mmap` range-decoded; `load_gtf`: O(exons) in-memory SQLite (~540 B/exon) | Feature width sum `<= 2^62 - 1` (`int64` safety); `hg38` GTF (1.65M exons): ~30 s, ~860 MiB |
+| `read_fasta`, `read_deseq2_table`, `read_mirdb`, `read_trrust`, `read_string_links` | Explicit local file path | Streaming chunked O(lines) time | Table line limit `1024` chars (`read_mirdb`, `read_trrust`, `read_string_links`); `csv.field_size_limit()` for DESeq2; miRDB 6.0 (6.83M lines): 6.2 s, ~670 MiB (~155 MiB for 1 species); rat STRING 12.5 (14.1M lines): 8.6 s, ~95 MiB |
+| `ecdf_test`, `ks_test`, `wilcoxon_test`, `dts_test`, `wasserstein_areas`, `benchmark_predictions` | None (in-memory) | KS/Wilcoxon/PR/ROC: O(n log n), O(n); DTS: O(`n_boot`·n), bounded blocks (27–80 MiB); Wasserstein: O(n log n + `n_interp` log n), 64K-point chunks | `n_interp >= 2`; pooled range bounds prevent float64 overflow (`D-034`, `D-038`); `benchmark_predictions` 1M rows: 0.33 s, 220 MiB |
+| `kmer_counts`, `kmer_gene_counts` | None (in-memory) | O(N) counting in 2^20-window blocks; sparse CSR matrix + O(4^k) labels | Hard limit `1 <= k <= 12` (`4^12 = 16,777,216` labels, ~2 GiB peak for `k = 12`); `k = 7` on `rnor7`: 0.11 s, 360 MiB |
+| `match_distances` | None (in-memory) | O(m log m + P) time; **quadratic output size:** `n(n - 1)/2` rows × 24 bytes for `n` matches in one sequence (allocated upfront via `np.full`) | 10,000 matches in one sequence = 49,995,000 rows (1.2 GB), 0.3 s |
+| `e_value_null`, `wobble_bulge_null`, `e_values` | None (in-memory); `workers` thread pool | `n_random` shuffles across `workers` threads; result `genes × n_random × 4` bytes allocated upfront via `np.full` before first draw | `e_value_null` 1,000 shuffles on `rnor7`: 9–13 s (`workers=None`), 75 MiB peak |
+| `wobble_bulge_matches`, `compensatory_sites` | None (in-memory); `workers` thread pool | Wobble/bulge: `1 + max_bulge·max(0, 6 - bulge_free)` searches; Compensatory: up to `O(guide_len^2)` windows, **up to `S·W·max_distance` pairs** | `max_bulge <= 19993`; `rnor7` defaults: wobble 0.40 s (~20 MiB), compensatory 1.4 s (~17 MiB) |
+| `trrust_scores`, `string_gene_network`, `string_scores` | None (in-memory; `Reference` for STRING map) | O(E log E) edges, O(E + G) memory | Rat STRING defaults (84,654 edges): `string_gene_network` 0.04–0.2 s (25 MiB), `string_scores` 0.015 s (5 MiB) |
+| `seedmatch.plot.*` | Extra `plot` (`matplotlib`); `MPLCONFIGDIR` cache | O(n) artists (`PolyCollection`/`LineCollection`), returns `Figure` without writing files | Side `< 50` in, layout canvas `<= 25,000,000` pixels (~95 MiB); `plot_ecdf` 22k rows: 0.033 s, 3 MiB |

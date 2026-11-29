@@ -8,11 +8,27 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from seedmatch._checks import as_limit, check_at_least
 
 
+def _default_workers() -> int:
+    """Return the usable CPU count, obeying both the CPU quota and any CPU affinity mask."""
+    counts = [count for count in (os.cpu_count(),) if count is not None and count > 0]
+    process_cpus = getattr(os, "process_cpu_count", None)
+    if callable(process_cpus):
+        count = process_cpus()
+        if isinstance(count, int) and count > 0:
+            counts.append(count)
+    else:
+        affinity = getattr(os, "sched_getaffinity", None)
+        if callable(affinity):
+            count = len(affinity(0))
+            if count > 0:
+                counts.append(count)
+    return min(counts) if counts else 1
+
+
 def pool_width(workers: int | None) -> int:
-    """Return the number of threads: `workers`, or the number of CPUs for `None`."""
+    """Return the number of threads: `workers`, or the usable CPU count for `None`."""
     if workers is None:
-        # os.cpu_count() is None if the number of CPUs is unknown.
-        return os.cpu_count() or 1
+        return _default_workers()
     width = as_limit("workers", workers)
     check_at_least("workers", width, 1)
     return width

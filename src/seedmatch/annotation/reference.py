@@ -205,7 +205,7 @@ def _only_candidate(
         raise InputError(message)
     if len(candidates) > 1:
         message = (
-            f"{os.fspath(directory)!r}: more than one {kind} file ({', '.join(candidates)}); "
+            f"{os.fspath(directory)!r}: more than one {kind} file ({listed_names(candidates)}); "
             f"{expected}"
         )
         raise InputError(message)

@@ -1,5 +1,5 @@
 import os
-import subprocess
+import subprocess  # noqa: TID251
 import sys
 from pathlib import Path
 

@@ -1,5 +1,7 @@
 """Figures of seedmatch results. The extra `plot` installs matplotlib."""
 
+from seedmatch.errors import SeedMatchError
+
 try:
     # The import only makes sure that matplotlib is present, so the module does not use the name.
     import matplotlib as mpl  # noqa: F401
@@ -9,6 +11,11 @@ except ImportError as error:
         "install the extra 'plot', for example: uv pip install 'seedmatch[plot]'"
     )
     raise ImportError(message) from error
+except OSError as error:
+    message = (
+        "matplotlib cannot write its cache directory; expected a writable directory in MPLCONFIGDIR"
+    )
+    raise SeedMatchError(message) from error
 
 from seedmatch.plot._style import PALETTE
 from seedmatch.plot.alignment import plot_alignment

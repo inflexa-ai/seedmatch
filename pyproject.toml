@@ -127,13 +127,15 @@ extend-immutable-calls = [
 "requests".msg = "Network access belongs only in seedmatch.fetch."
 "httpx".msg = "Network access belongs only in seedmatch.fetch."
 "seedmatch.fetch".msg = "Network access belongs only in seedmatch.fetch."
+"subprocess".msg = "Core modules must not spawn subprocesses or install packages at run time."
+"pip".msg = "Core modules must not install packages at run time."
 
 [tool.ruff.lint.per-file-ignores]
 "src/seedmatch/fetch/**" = ["TID251"]
 "tests/fetch/**" = ["TID251"]
 # A test name can carry a divergence ID such as D001, and N802 requires a lowercase function name.
 "tests/**" = ["S101", "PLR2004", "D", "ANN", "INP001", "N802"]
-"tools/**" = ["T201", "INP001", "D"]
+"tools/**" = ["T201", "INP001", "D", "TID251"]
 
 [tool.mypy]
 strict = true

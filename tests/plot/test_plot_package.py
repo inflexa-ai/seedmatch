@@ -1,7 +1,7 @@
 import io
 import math
 import re
-import subprocess
+import subprocess  # noqa: TID251
 import sys
 import warnings
 from functools import partial
