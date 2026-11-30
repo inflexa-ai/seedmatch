@@ -57,7 +57,18 @@ _SYNTHETIC_L2FC_CUT = -0.75
 
 
 def _peak_mib() -> float:
-    """Return peak resident set size of the current process in MiB."""
+    """Return peak resident set size of the current process in MiB.
+
+    On Linux, `ru_maxrss` inherits the parent's high-water mark across `fork()` until the child's
+    RSS exceeds it; `VmHWM` in `/proc/self/status` tracks only the post-`execve` address space.
+    """
+    status = Path("/proc/self/status")
+    if sys.platform.startswith("linux") and status.is_file():
+        for line in status.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("VmHWM:"):
+                parts = line.split()
+                if len(parts) >= _MEMINFO_MIN_FIELDS and parts[1].isdigit():
+                    return int(parts[1]) / 2**10
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return peak / 2**20 if sys.platform == "darwin" else peak / 2**10
 
@@ -218,10 +229,18 @@ def _run_python_report_subprocess(
     """Run in a fresh process so peak RSS reflects this worker count cleanly."""
     script = f"""
 import hashlib, json, resource, sys, time
+from pathlib import Path
 import pandas as pd
 from seedmatch import Guide, read_fasta, report_html, seed_match_report
 
 def peak_mib():
+    status = Path("/proc/self/status")
+    if sys.platform.startswith("linux") and status.is_file():
+        for line in status.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("VmHWM:"):
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    return int(parts[1]) / 2**10
     p = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return p / 2**20 if sys.platform == "darwin" else p / 2**10
 
