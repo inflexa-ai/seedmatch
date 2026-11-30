@@ -34,7 +34,7 @@ jobs:
   benchmark:
     name: benchmark (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -57,49 +57,92 @@ jobs:
 
       - name: Install seedmatch (release wheel build)
         run: |
-          uv sync --locked
+          uv sync --locked --no-install-project --no-dev
           uv build --wheel --out-dir dist
-          uv pip install --force-reinstall --no-deps dist/*.whl
+          uv pip install --python .venv/bin/python --no-deps dist/*.whl
 
       - name: Fetch pinned references
         env:
           BUILDS: ${{ inputs.builds }}
         run: |
           for build in $BUILDS; do
-            uv run seedmatch-fetch reference "$build" "tmp/refs/$build"
+            .venv/bin/seedmatch-fetch reference "$build" "tmp/refs/$build"
           done
 
-      - name: Install R and SeedMatchR (Linux)
+      - name: Install R system dependencies (Linux)
         if: ${{ inputs.include_r && runner.os == 'Linux' }}
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            r-base r-base-dev time libcurl4-openssl-dev libssl-dev libxml2-dev \
-            libfontconfig1-dev libharfbuzz-dev libfribidi-dev libfreetype6-dev \
-            libpng-dev libtiff5-dev libjpeg-dev
-          mkdir -p tmp/rlib
-          R_LIBS_USER="$PWD/tmp/rlib" Rscript --vanilla -e '
-            options(repos = c(CRAN = "https://cloud.r-project.org"), Ncpus = parallel::detectCores())
-            lib <- Sys.getenv("R_LIBS_USER")
-            install.packages(c("BiocManager", "remotes"), lib = lib)
-            BiocManager::install(c("Biostrings", "GenomicRanges", "IRanges", "S4Vectors", "XVector", "GenomicFeatures", "ensembldb", "AnnotationHub", "AnnotationFilter"), lib = lib, update = FALSE, ask = FALSE)
-            install.packages(c("dplyr", "ggplot2", "tibble", "stringr", "gt", "twosamples", "gtools", "Matrix", "caTools"), lib = lib)
-            remotes::install_github("tacazares/SeedMatchR@2fc0c4f", lib = lib, dependencies = FALSE, upgrade = "never")
-          '
+            r-base r-base-dev pkg-config time libcurl4-openssl-dev libssl-dev libxml2-dev \
+            libuv1-dev libfontconfig1-dev libharfbuzz-dev libfribidi-dev \
+            libfreetype6-dev libpng-dev libtiff5-dev libjpeg-dev
 
-      - name: Install R and SeedMatchR (macOS)
+      - name: Install R (macOS)
         if: ${{ inputs.include_r && runner.os == 'macOS' }}
         run: |
           brew install r
+          brew list libuv >/dev/null 2>&1 || brew install libuv
+
+      - name: Install SeedMatchR and R dependencies
+        if: ${{ inputs.include_r }}
+        env:
+          SEEDMATCHR_COMMIT: 2fc0c4fba31e7306377488ac8b4c81d6445df5e2
+        run: |
+          rm -rf "tmp/SeedMatchR-${SEEDMATCHR_COMMIT}" tmp/SeedMatchR.tar.gz
           mkdir -p tmp/rlib
-          R_LIBS_USER="$PWD/tmp/rlib" Rscript --vanilla -e '
-            options(repos = c(CRAN = "https://cloud.r-project.org"), Ncpus = parallel::detectCores())
-            lib <- Sys.getenv("R_LIBS_USER")
-            install.packages(c("BiocManager", "remotes"), lib = lib)
-            BiocManager::install(c("Biostrings", "GenomicRanges", "IRanges", "S4Vectors", "XVector", "GenomicFeatures", "ensembldb", "AnnotationHub", "AnnotationFilter"), lib = lib, update = FALSE, ask = FALSE)
-            install.packages(c("dplyr", "ggplot2", "tibble", "stringr", "gt", "twosamples", "gtools", "Matrix", "caTools"), lib = lib)
-            remotes::install_github("tacazares/SeedMatchR@2fc0c4f", lib = lib, dependencies = FALSE, upgrade = "never")
-          '
+          curl -fsSL --retry 3 \
+            "https://github.com/tacazares/SeedMatchR/archive/${SEEDMATCHR_COMMIT}.tar.gz" \
+            -o tmp/SeedMatchR.tar.gz
+          tar -xzf tmp/SeedMatchR.tar.gz -C tmp
+          rm -f tmp/SeedMatchR.tar.gz
+          SEEDMATCHR_SRC="$PWD/tmp/SeedMatchR-${SEEDMATCHR_COMMIT}" \
+          R_LIBS_USER="$PWD/tmp/rlib" \
+          Rscript --vanilla - <<'EOF'
+          cran <- "https://cloud.r-project.org"
+          if (identical(Sys.info()[["sysname"]], "Linux") && identical(Sys.info()[["machine"]], "x86_64") && file.exists("/etc/os-release")) {
+            os_rel <- readLines("/etc/os-release", warn = FALSE)
+            codename <- sub("^VERSION_CODENAME=", "", grep("^VERSION_CODENAME=", os_rel, value = TRUE)[1])
+            if (!is.na(codename) && nzchar(codename)) {
+              cran <- sprintf("https://packagemanager.posit.co/cran/__linux__/%s/latest", codename)
+              ua <- sprintf(
+                "R/%s R (%s)",
+                getRversion(),
+                paste(getRversion(), R.version["platform"], R.version["arch"], R.version["os"])
+              )
+              options(HTTPUserAgent = ua)
+            }
+          }
+          options(
+            repos = c(CRAN = cran),
+            Ncpus = max(1L, parallel::detectCores(), na.rm = TRUE)
+          )
+          lib <- normalizePath(Sys.getenv("R_LIBS_USER"))
+          .libPaths(c(lib, .libPaths()))
+          if (!requireNamespace("BiocManager", quietly = TRUE)) {
+            install.packages("BiocManager", lib = lib)
+          }
+          src <- Sys.getenv("SEEDMATCHR_SRC")
+          imports <- read.dcf(file.path(src, "DESCRIPTION"), fields = "Imports")[1, 1]
+          imports <- trimws(sub("\\(.*\\)", "", strsplit(imports, ",")[[1]]))
+          absent <- setdiff(imports, rownames(installed.packages()))
+          cat("Installing missing SeedMatchR imports:", if (length(absent)) absent else "none", "\n")
+          if (length(absent) > 0) {
+            BiocManager::install(absent, lib = lib, update = FALSE, ask = FALSE)
+          }
+          still_missing <- setdiff(imports, rownames(installed.packages()))
+          if (length(still_missing) > 0) {
+            stop("SeedMatchR imports failed to install: ", paste(still_missing, collapse = ", "))
+          }
+          unlink(file.path(lib, "SeedMatchR"), recursive = TRUE)
+          install.packages(src, repos = NULL, type = "source", lib = lib, dependencies = FALSE)
+          if (!file.exists(file.path(lib, "SeedMatchR", "DESCRIPTION"))) {
+            stop("SeedMatchR did not install into ", lib)
+          }
+          writeLines(Sys.getenv("SEEDMATCHR_COMMIT"), file.path(lib, "SeedMatchR", "COMMIT"))
+          suppressPackageStartupMessages(library(SeedMatchR))
+          cat("SeedMatchR", as.character(packageVersion("SeedMatchR")), "ready\n")
+          EOF
 
       - name: Run publication benchmark suite
         env:
@@ -113,7 +156,7 @@ jobs:
             r_args=(--include-r --r-lib "$PWD/tmp/rlib")
           fi
           # shellcheck disable=SC2086
-          uv run python tools/perf/benchmark.py run \
+          .venv/bin/python tools/perf/benchmark.py run \
             --refs-dir tmp/refs \
             --builds $BUILDS \
             --repeats "$REPEATS" \
