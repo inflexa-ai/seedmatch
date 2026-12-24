@@ -20,8 +20,15 @@ from helpers import (
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+import seedmatch
 from seedmatch.errors import InputError
-from seedmatch.stats import WassersteinAreas, wasserstein_areas, wasserstein_difference
+from seedmatch.stats import (
+    NormalizedWasserstein,
+    WassersteinAreas,
+    normalized_wasserstein,
+    wasserstein_areas,
+    wasserstein_difference,
+)
 from seedmatch.stats.wasserstein import _unrounded_areas
 
 R_ROWS = [
@@ -493,3 +500,53 @@ def test_wasserstein_difference_gives_no_warning_for_a_denormal_spread(seed, non
     assert (seed_curve[x < seed.min()] == 0.0).all()
     assert (seed_curve[x > seed.max()] == 1.0).all()
     assert np.count_nonzero((x < seed.min()) | (x > seed.max())) == 99
+
+
+def test_normalized_wasserstein_exports_and_matches_sd_division():
+    assert seedmatch.NormalizedWasserstein is NormalizedWasserstein
+    assert seedmatch.normalized_wasserstein is normalized_wasserstein
+    seed, non_seed = stats_samples()["wass_40x300_plain"]
+    got = normalized_wasserstein(seed, non_seed, n_interp=2000)
+    assert isinstance(got, NormalizedWasserstein)
+    abs_a, neg_a, pos_a = _unrounded_areas(np.array(seed), np.array(non_seed), 2000)
+    sd = float(np.std(non_seed, ddof=1))
+    q25, q75 = np.percentile(non_seed, [25.0, 75.0])
+    assert math.isclose(got.absolute, abs_a / sd, rel_tol=1e-12)
+    assert math.isclose(got.negative_censored, neg_a / sd, rel_tol=1e-12)
+    assert math.isclose(got.positive_censored, pos_a / sd, rel_tol=1e-12)
+    assert math.isclose(got.background_sd, sd, rel_tol=1e-12)
+    assert math.isclose(got.background_iqr, float(q75 - q25), rel_tol=1e-12)
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    dyadic_samples(),
+    st.floats(min_value=0.05, max_value=50.0, allow_nan=False, allow_infinity=False),
+    st.floats(min_value=-10.0, max_value=10.0, allow_nan=False, allow_infinity=False),
+)
+def test_normalized_wasserstein_is_scale_and_shift_invariant(case, scale, shift):
+    seed, non_seed, n_interp = case
+    base = normalized_wasserstein(seed, non_seed, n_interp=n_interp)
+    transformed = normalized_wasserstein(
+        [x * scale + shift for x in seed],
+        [x * scale + shift for x in non_seed],
+        n_interp=n_interp,
+    )
+    assert math.isclose(transformed.absolute, base.absolute, rel_tol=1e-6, abs_tol=1e-9)
+    assert math.isclose(
+        transformed.negative_censored, base.negative_censored, rel_tol=1e-6, abs_tol=1e-9
+    )
+    assert math.isclose(
+        transformed.positive_censored, base.positive_censored, rel_tol=1e-6, abs_tol=1e-9
+    )
+    assert math.isclose(transformed.background_sd, base.background_sd * scale, rel_tol=1e-9)
+
+
+def test_normalized_wasserstein_handles_extreme_scales_and_rejects_bad_inputs():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        huge = normalized_wasserstein(np.arange(10) * 1e-300, np.arange(12) * 1e300, n_interp=100)
+    assert math.isfinite(huge.negative_censored)
+    assert huge.background_sd > 0
+    with pytest.raises(InputError, match="seed has 9 values; expected at least 10"):
+        normalized_wasserstein(TEN[:9], TEN)

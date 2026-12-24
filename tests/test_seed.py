@@ -1,11 +1,22 @@
 import dataclasses
+import math
 import re
 
 import pytest
 from helpers import GUIDE, golden_rows
 
 import seedmatch
-from seedmatch import CustomSeed, Guide, Seed, SeedSpec, Target
+from seedmatch import (
+    CustomSeed,
+    Guide,
+    Seed,
+    SeedSpec,
+    SeedThermodynamics,
+    Target,
+    ThermodynamicModel,
+    WobbleMode,
+    seed_thermodynamics,
+)
 from seedmatch.errors import InputError
 from seedmatch.seed import seed_window
 
@@ -225,3 +236,93 @@ def test_seed_window_gives_g1_to_the_a_of_mer8_and_mer7a1():
 )
 def test_seed_window_gives_the_guide_positions_of_the_target(seed, length, window):
     assert seed_window(seed, length) == window
+
+
+def test_wobble_mode_both_adds_guide_g_to_target_y():
+    # Guide g2..g8 of "AUGACUAG" is "UGACUAG" -> rc is "CTAGTCA"
+    # GUIDE_U: g2=U(t7=R), g6=U(t3=R) -> "CTRGTCR"
+    # BOTH: g2=U(t7=R), g3=G(t6=Y), g6=U(t3=R), g8=G(t1=Y) -> "YTRGTYR"
+    guide = Guide("AUGACUAG")
+    assert guide.target(Seed.MER7M8, wobble=True).sequence == "CTRGTCR"
+    both = guide.target(Seed.MER7M8, wobble=True, wobble_mode=WobbleMode.BOTH)
+    assert both.sequence == "YTRGTYR"
+    assert both.seed_rna == "YRACYAR"
+    assert guide.target(Seed.MER8, wobble=True, wobble_mode=WobbleMode.BOTH).sequence == "YTRGTYRA"
+    plain = guide.target(Seed.MER7M8, wobble=False, wobble_mode=WobbleMode.BOTH)
+    assert plain.sequence == "CTAGTCA"
+
+
+def test_target_rejects_invalid_wobble_mode():
+    expected = (
+        "wobble_mode 'both' is not valid; expected one of WobbleMode.GUIDE_U, WobbleMode.BOTH"
+    )
+    with pytest.raises(InputError, match=f"^{re.escape(expected)}$"):
+        Guide(GUIDE).target(Seed.MER7M8, wobble=True, wobble_mode="both")
+
+
+def test_seed_thermodynamics_matches_freier1986_and_xia1998():
+    # Ttr D1 g2..g8 = "UAUAGAG" -> steps UA, AU, UA, AG, GA, AG
+    # Freier 1986: dH = -8.1 - 5.7 - 8.1 - 7.6 - 13.3 - 7.6 = -50.4 kcal/mol
+    #              dS = -10.8 - 22.6 - 15.5 - 22.6 - 19.2 - 35.5 - 19.2 = -145.4 cal/(mol*K)
+    guide = Guide(GUIDE)
+    freier = seed_thermodynamics(guide)
+    assert isinstance(freier, SeedThermodynamics)
+    assert freier.model is ThermodynamicModel.FREIER1986
+    assert math.isclose(freier.delta_h, -50.4, rel_tol=1e-12)
+    assert math.isclose(freier.delta_s, -145.4, rel_tol=1e-12)
+    assert math.isclose(freier.delta_g, -50.4 - 310.15 * (-145.4) / 1000.0, rel_tol=1e-12)
+    expected_tm = (
+        (-50400.0) / (-145.4 + 1.987 * math.log(1e-7 / 4.0)) - 273.15 + 16.6 * math.log10(0.1)
+    )
+    assert math.isclose(freier.tm_celsius, expected_tm, rel_tol=1e-12)
+    # MER8 pairs g2..g8 (t1A binds AGO2 pocket), so MER8 equals MER7M8.
+    assert seed_thermodynamics(guide, Seed.MER8) == freier
+    assert seed_thermodynamics(guide, Seed.MER7A1) == seed_thermodynamics(guide, Seed.MER6)
+
+    # Xia 1998 on "UAUAGAG" (one terminal U at start, G at end -> 1 terminal AU penalty)
+    # dH = 3.61 + 3.72 - 7.69 - 9.38 - 7.69 - 10.48 - 12.44 - 10.48 = -50.83
+    # dS = -1.5 + 10.5 - 20.5 - 26.7 - 20.5 - 27.1 - 32.5 - 27.1 = -145.4
+    xia = seed_thermodynamics(guide, model=ThermodynamicModel.XIA1998)
+    assert xia.model is ThermodynamicModel.XIA1998
+    assert math.isclose(xia.delta_h, -50.83, rel_tol=1e-12)
+    assert math.isclose(xia.delta_s, -145.4, rel_tol=1e-12)
+    # Both terminals GC -> 0 terminal AU penalties; both terminals AU -> 2 terminal AU penalties
+    gc_guide = Guide("ACGCGCGC")
+    xia_gc = seed_thermodynamics(gc_guide, model=ThermodynamicModel.XIA1998)
+    assert xia_gc.tm_celsius > 21.5
+    au_guide = Guide("AAUAUAUA")
+    xia_au = seed_thermodynamics(au_guide, model=ThermodynamicModel.XIA1998)
+    assert xia_au.tm_celsius < freier.tm_celsius
+    # CustomSeed window works too
+    custom = seed_thermodynamics(guide, CustomSeed("g2_g8", 2, 8))
+    assert custom == freier
+    # Full canonical seed (last=None) uses g2..end
+    full_thermo = seed_thermodynamics(guide, Seed.FULL)
+    assert full_thermo.tm_celsius > freier.tm_celsius
+    assert (
+        seedmatch.WobbleMode,
+        seedmatch.ThermodynamicModel,
+        seedmatch.SeedThermodynamics,
+        seedmatch.seed_thermodynamics,
+    ) == (WobbleMode, ThermodynamicModel, SeedThermodynamics, seed_thermodynamics)
+
+
+def test_seed_thermodynamics_rejects_invalid_inputs():
+    guide = Guide(GUIDE)
+    with pytest.raises(InputError, match="guide has type str; expected a Guide"):
+        seed_thermodynamics(GUIDE)
+    with pytest.raises(InputError, match="seed 'mer7m8' has type str"):
+        seed_thermodynamics(guide, "mer7m8")
+    with pytest.raises(InputError, match="needs a guide of at least 8 nt, got 7"):
+        seed_thermodynamics(Guide("UUAUAGA"))
+    with pytest.raises(InputError, match="has 1 base; expected at least 2 bases"):
+        seed_thermodynamics(guide, CustomSeed("one", 2, 2))
+    with pytest.raises(InputError, match=re.escape("ThermodynamicModel.FREIER1986")):
+        seed_thermodynamics(guide, model="freier1986")
+    for bad in (0.0, -1e-7, float("nan"), float("inf")):
+        with pytest.raises(InputError, match="expected a finite positive number"):
+            seed_thermodynamics(guide, strand_conc_m=bad)
+        with pytest.raises(InputError, match="expected a finite positive number"):
+            seed_thermodynamics(guide, sodium_m=bad)
+    with pytest.raises(InputError, match="non-negative entropy denominator"):
+        seed_thermodynamics(guide, strand_conc_m=1e100)

@@ -798,3 +798,32 @@ def test_compensatory_sites_reject_a_seed_of_another_type():
     message = "seed 'mer7m8' has type str; expected a Seed or a CustomSeed"
     with pytest.raises(InputError, match=exactly(message)):
         compensatory_sites(Guide(GUIDE), sirna_seqs(), seed="mer7m8")
+
+
+def test_min_seed_mismatch_isolates_strictly_compensatory_sites():
+    both = compensatory_sites(Guide(GUIDE), sirna_seqs())
+    strict = compensatory_sites(
+        Guide(GUIDE),
+        sirna_seqs(),
+        CompensatoryOptions(min_seed_mismatch=1, max_seed_mismatch=1),
+    )
+    assert (both["seed_mismatches"] == 0).any()
+    assert (strict["seed_mismatches"] == 1).all()
+    expected = both.loc[both["seed_mismatches"] == 1].reset_index(drop=True)
+    pd.testing.assert_frame_equal(strict, expected)
+
+    # min_seed_mismatch exceeding seed length yields an empty frame cleanly.
+    beyond = compensatory_sites(
+        Guide(GUIDE),
+        sirna_seqs(),
+        CompensatoryOptions(min_seed_mismatch=8, max_seed_mismatch=9),
+    )
+    assert beyond.empty
+    assert list(beyond.columns) == COLUMNS
+
+    with pytest.raises(InputError, match="min_seed_mismatch -1 is negative"):
+        CompensatoryOptions(min_seed_mismatch=-1)
+    with pytest.raises(InputError, match="min_seed_mismatch 2 is more than max_seed_mismatch 1"):
+        CompensatoryOptions(min_seed_mismatch=2, max_seed_mismatch=1)
+    with pytest.raises(InputError, match="min_seed_mismatch True has type bool"):
+        CompensatoryOptions(min_seed_mismatch=True)

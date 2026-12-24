@@ -1,23 +1,30 @@
 import contextlib
 import inspect
+import re
+from collections import Counter
+from itertools import pairwise
 
 import numpy as np
 import pandas as pd
 import pytest
 from helpers import GUIDE, NOT_A_DATA_FRAME, TEXT_DTYPE, exactly, golden, sirna_seqs
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
+import seedmatch
 from seedmatch import (
     Guide,
     SearchOptions,
     Seed,
     SequenceSet,
+    ShuffleMode,
     annotate_seed_counts,
     e_value_null,
     e_values,
 )
 from seedmatch import evalue as evalue_module
 from seedmatch.errors import InputError
-from seedmatch.evalue import _shuffled_guides
+from seedmatch.evalue import _dinucleotide_shuffle, _shuffled_guides
 
 EVALUE = golden("analyses/evalue.tsv")
 NULL = golden("analyses/evalue_null.tsv")
@@ -605,3 +612,59 @@ def test_e_values_reject_a_null_with_a_column_that_is_not_numeric():
     message = f"column 1 has dtype {TEXT_DTYPE}; expected a numeric dtype"
     with pytest.raises(InputError, match=exactly(message)):
         e_values(make_de(["a"], [1]), null, column="mer7m8")
+
+
+@settings(deadline=None, max_examples=150)
+@given(st.text(alphabet="ACGU", min_size=1, max_size=30))
+def test_dinucleotide_shuffle_preserves_dinucleotides_and_endpoints(sequence):
+    rng = np.random.default_rng(42)
+    shuffled = _dinucleotide_shuffle(sequence, rng)
+    assert len(shuffled) == len(sequence)
+    assert shuffled[0] == sequence[0]
+    assert shuffled[-1] == sequence[-1]
+    assert Counter(pairwise(shuffled)) == Counter(pairwise(sequence))
+    assert Counter(shuffled) == Counter(sequence)
+
+
+def test_dinucleotide_shuffle_is_uniform_over_all_valid_eulerian_trails():
+    # "ACGCUAG" has exactly 3 dinucleotide-preserving strings: ACGCUAG, ACUAGCG, AGCUACG.
+    rng = np.random.default_rng(2026)
+    counts = Counter(_dinucleotide_shuffle("ACGCUAG", rng) for _ in range(3000))
+    assert set(counts) == {"ACGCUAG", "ACUAGCG", "AGCUACG"}
+    for freq in counts.values():
+        assert 850 <= freq <= 1150
+    # Degenerate sequences stay unchanged without hanging.
+    assert _dinucleotide_shuffle("AAAAAAAA", rng) == "AAAAAAAA"
+    assert _dinucleotide_shuffle("AC", rng) == "AC"
+    assert _dinucleotide_shuffle("ACACA", rng) == "ACACA"
+
+
+def test_e_value_null_dinucleotide_mode_and_pseudocount():
+    assert seedmatch.ShuffleMode is ShuffleMode
+    sequences = multi_sequence_set()
+    guide = Guide(GUIDE)
+    one = e_value_null(
+        guide, sequences, rng=7, n_random=10, shuffle_mode=ShuffleMode.DINUCLEOTIDE, workers=1
+    )
+    four = e_value_null(
+        guide, sequences, rng=7, n_random=10, shuffle_mode=ShuffleMode.DINUCLEOTIDE, workers=4
+    )
+    pd.testing.assert_frame_equal(one, four)
+    mono = e_value_null(guide, sequences, rng=7, n_random=10, shuffle_mode=ShuffleMode.MONO)
+    assert not one.equals(mono)
+
+    # Invalid shuffle_mode fails before moving rng.
+    generator = np.random.default_rng(9)
+    before = generator.bit_generator.state
+    with pytest.raises(InputError, match=re.escape("ShuffleMode.MONO, ShuffleMode.DINUCLEOTIDE")):
+        e_value_null(guide, sequences, rng=generator, shuffle_mode="dinucleotide")
+    assert generator.bit_generator.state == before
+
+    # Phipson-Smyth pseudocount=True gives (at_least + 1) / (n_random + 1).
+    de = make_de(["a", "a", "b"], [0, 4, 1])
+    raw = e_values(de, make_null(NOTE_NULL), column="mer7m8", pseudocount=False)
+    pseudo = e_values(de, make_null(NOTE_NULL), column="mer7m8", pseudocount=True)
+    assert raw["e_value"].tolist() == [1.0, 0.0, 0.25]
+    assert pseudo["e_value"].tolist() == [1.0, 0.2, 0.4]
+    with pytest.raises(InputError, match="pseudocount 'yes' has type str; expected a bool"):
+        e_values(de, make_null(NOTE_NULL), column="mer7m8", pseudocount="yes")

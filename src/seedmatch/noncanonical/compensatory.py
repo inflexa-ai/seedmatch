@@ -38,9 +38,13 @@ class CompensatoryOptions:
     `max_distance` is the largest number of bases between a region and its seed match. R `limit` L
     gives `max_distance` L - 2, thus the default 98 is the R default 100. `max_seed_mismatch` and
     `max_region_mismatch` are `mismatch_` and `mismatch_compensatory_region_` of R.
+    `min_seed_mismatch` sets the lowest seed mismatch count (default 0, matching R); setting
+    `min_seed_mismatch=1` with `max_seed_mismatch=1` isolates strictly compensatory
+    seed-mismatched sites without confounding by canonical 0-mismatch seed matches.
 
-    `min_length`, `first_position`, and `max_distance` are at least 1, and `max_length` is at least
-    `min_length`. The guide gives the largest value of a length (`D-055`).
+    `min_length`, `first_position`, and `max_distance` are at least 1, `max_length` is at least
+    `min_length`, and `0 <= min_seed_mismatch <= max_seed_mismatch`. The guide gives the largest
+    value of a length (`D-055`).
     """
 
     min_length: int = 6
@@ -49,6 +53,7 @@ class CompensatoryOptions:
     max_distance: int = 98
     max_seed_mismatch: int = 1
     max_region_mismatch: int = 0
+    min_seed_mismatch: int = 0
 
     def __post_init__(self) -> None:
         """Store the limits as plain ints, and raise `InputError` for a value that is not valid."""
@@ -60,6 +65,7 @@ class CompensatoryOptions:
         max_distance = as_limit("max_distance", self.max_distance)
         seed_mismatch = as_limit("max_seed_mismatch", self.max_seed_mismatch)
         region_mismatch = as_limit("max_region_mismatch", self.max_region_mismatch)
+        min_seed_mismatch = as_limit("min_seed_mismatch", self.min_seed_mismatch)
         check_at_least("min_length", min_length, 1)
         if max_length is not None and max_length < min_length:
             message = (
@@ -72,6 +78,14 @@ class CompensatoryOptions:
         check_at_least("max_distance", max_distance, 1)
         check_not_negative("max_seed_mismatch", seed_mismatch)
         check_not_negative("max_region_mismatch", region_mismatch)
+        check_not_negative("min_seed_mismatch", min_seed_mismatch)
+        if min_seed_mismatch > seed_mismatch:
+            message = (
+                f"min_seed_mismatch {shown(min_seed_mismatch)} is more than "
+                f"max_seed_mismatch {shown(seed_mismatch)}; "
+                f"expected an integer from 0 to {shown(seed_mismatch)}"
+            )
+            raise InputError(message)
         # The dataclass is frozen, so the constructor is the one writer of the plain ints.
         object.__setattr__(self, "min_length", min_length)
         object.__setattr__(self, "max_length", max_length)
@@ -79,6 +93,7 @@ class CompensatoryOptions:
         object.__setattr__(self, "max_distance", max_distance)
         object.__setattr__(self, "max_seed_mismatch", seed_mismatch)
         object.__setattr__(self, "max_region_mismatch", region_mismatch)
+        object.__setattr__(self, "min_seed_mismatch", min_seed_mismatch)
 
 
 class _SeedMatches(NamedTuple):
@@ -159,14 +174,22 @@ def _windows(
 
 
 def _seed_matches(
-    target: Target, sequences: SequenceSet, max_mismatch: int, width: int
+    target: Target,
+    sequences: SequenceSet,
+    min_mismatch: int,
+    max_mismatch: int,
+    width: int,
 ) -> _SeedMatches:
-    """Return the seed matches with 0 to `max_mismatch` mismatches, with the mismatch count.
+    """Return the seed matches with `min_mismatch` to `max_mismatch` mismatches.
 
     A match with a start below 1 has no region before it, thus the function drops it. Its key
     would lie in an earlier sequence. A match has at most one mismatch for each letter of the
     target, thus a larger `max_mismatch` adds no search.
     """
+    mismatch_counts = range(min_mismatch, min(max_mismatch, len(target.sequence)) + 1)
+    if not mismatch_counts:
+        empty = np.empty(0, dtype=np.int64)
+        return _SeedMatches(empty, empty, empty, empty)
 
     def search(mismatches: int) -> _SeedMatches:
         options = SearchOptions(max_mismatch=mismatches, min_mismatch=mismatches)
@@ -180,7 +203,7 @@ def _seed_matches(
             np.full(start.size, mismatches, dtype=np.int64),
         )
 
-    found = list(map_in_pool(search, range(min(max_mismatch, len(target.sequence)) + 1), width))
+    found = list(map_in_pool(search, mismatch_counts, width))
     key, index, start, mismatches = (
         concatenate_and_clear([match[field] for match in found]) for field in range(4)
     )
@@ -375,7 +398,9 @@ def compensatory_sites(
     width = pool_width(workers)
     target = guide.target(seed)
     first = _first_position(guide, seed, options)
-    seeds = _seed_matches(target, sequences, options.max_seed_mismatch, width)
+    seeds = _seed_matches(
+        target, sequences, options.min_seed_mismatch, options.max_seed_mismatch, width
+    )
     windows = _windows(guide, first, options)
     pairs = _find_pairs(sequences, seeds, windows, options, width)
     return _frame(guide, sequences, target, seeds, pairs)

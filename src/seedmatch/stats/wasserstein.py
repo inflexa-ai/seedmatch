@@ -37,6 +37,57 @@ class WassersteinAreas:
     positive_censored: float
 
 
+@dataclass(frozen=True)
+class NormalizedWasserstein:
+    """Scale-normalized Wasserstein areas from `normalized_wasserstein`.
+
+    Each unrounded area (`absolute`, `negative_censored`, `positive_censored`) is divided by
+    `background_sd`, the sample standard deviation (`ddof=1`) of the `non_seed` background sample.
+    This expresses the directional ECDF shift in units of background standard deviations so that
+    comparisons across doses, assays, or toxicities with different global fold-change variance
+    remain scale-invariant. `background_iqr` records the background interquartile range (Q3 - Q1).
+    """
+
+    absolute: float
+    negative_censored: float
+    positive_censored: float
+    background_sd: float
+    background_iqr: float
+
+
+def _safe_sd(values: npt.NDArray[np.float64]) -> float:
+    """Return the sample standard deviation (`ddof=1`) without float64 overflow or underflow."""
+    low = float(values.min())
+    span = float(values.max() - low)
+    return float(np.std((values - low) / span, ddof=1)) * span
+
+
+def normalized_wasserstein(
+    seed: ArrayLike, non_seed: ArrayLike, *, n_interp: int = 10000
+) -> NormalizedWasserstein:
+    """Return scale-normalized Wasserstein areas divided by the background standard deviation.
+
+    Raw Wasserstein areas scale linearly with the dispersion of the differential expression
+    distribution: if all fold changes expand by a factor c (for instance during high-dose
+    hepatotoxicity), raw `negative_censored` increases by c even when seed-to-background separation
+    is unchanged. Dividing the unrounded areas of `wasserstein_areas` by the sample standard
+    deviation (`ddof=1`) of `non_seed` removes global scale inflation.
+
+    The arguments, validation checks, and runtime/memory profile match `wasserstein_areas`.
+    """
+    seed_values, non_seed_values, points = _checked_arguments(seed, non_seed, n_interp)
+    absolute, negative, positive = _unrounded_areas(seed_values, non_seed_values, points)
+    sd = _safe_sd(non_seed_values)
+    q25, q75 = np.percentile(non_seed_values, [25.0, 75.0])
+    return NormalizedWasserstein(
+        absolute=float(absolute / sd),
+        negative_censored=float(negative / sd),
+        positive_censored=float(positive / sd),
+        background_sd=sd,
+        background_iqr=float(q75 - q25),
+    )
+
+
 def wasserstein_areas(
     seed: ArrayLike, non_seed: ArrayLike, *, n_interp: int = 10000
 ) -> WassersteinAreas:

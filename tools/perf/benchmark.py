@@ -383,23 +383,37 @@ def _benchmark_tiling(
     sequences: SequenceSet, de: pd.DataFrame, max_guides: int, workers: int
 ) -> dict[str, Any]:
     from seedmatch import SearchOptions, Seed, count_matches, seed_match_report  # noqa: PLC0415
+    from seedmatch._pool import map_in_pool  # noqa: PLC0415
 
     guides = _synthetic_guides(max_guides)
     checkpoints = [n for n in (1, 10, 100, 1000) if n <= max_guides]
     if max_guides not in checkpoints:
         checkpoints.append(max_guides)
 
-    seed_results = []
+    mm1_opts = SearchOptions(max_mismatch=1)
+
+    def _scan_one(guide: Guide) -> tuple[int, int]:
+        target = guide.target(Seed.MER7M8)
+        c0 = int((count_matches(target, sequences) > 0).sum())
+        c1 = int((count_matches(target, sequences, mm1_opts) > 0).sum())
+        return c0, c1
+
+    seed_results_1t = []
     t0 = time.perf_counter()
     done = 0
     for n in checkpoints:
         for guide in guides[done:n]:
-            target = guide.target(Seed.MER7M8)
-            count_matches(target, sequences)
-            count_matches(target, sequences, SearchOptions(max_mismatch=1))
+            _scan_one(guide)
         elapsed = time.perf_counter() - t0
-        seed_results.append({"guides": n, "seconds": elapsed, "guides_per_second": n / elapsed})
+        seed_results_1t.append({"guides": n, "seconds": elapsed, "guides_per_second": n / elapsed})
         done = n
+
+    seed_results_mt = []
+    for n in checkpoints:
+        t0 = time.perf_counter()
+        list(map_in_pool(_scan_one, guides[:n], workers))
+        elapsed = time.perf_counter() - t0
+        seed_results_mt.append({"guides": n, "seconds": elapsed, "guides_per_second": n / elapsed})
 
     report_n = min(max_guides, 50)
     report_guides = guides[:report_n]
@@ -409,7 +423,9 @@ def _benchmark_tiling(
     report_elapsed = time.perf_counter() - t0
     return {
         "workers": workers,
-        "mer7m8_mm0_mm1_tiling": seed_results,
+        "mer7m8_mm0_mm1_tiling": seed_results_1t,
+        "mer7m8_mm0_mm1_tiling_1t": seed_results_1t,
+        "mer7m8_mm0_mm1_tiling_mt": seed_results_mt,
         "full_report_tiling": {
             "guides": report_n,
             "seconds": report_elapsed,

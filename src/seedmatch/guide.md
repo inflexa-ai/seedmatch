@@ -7,13 +7,13 @@ This guide gives the options, the limits, and the edge cases of the functions of
 This version has these parts:
 
 - the FASTA reader and the sequence set
-- the seeds and the targets of a guide
+- the seeds, targets (including bidirectional G:U wobble via `WobbleMode`), and nearest-neighbor seed thermodynamics (`seed_thermodynamics`, `SeedThermodynamics`, `ThermodynamicModel`)
 - the search: the counts and the ranges, with mismatches and indels
 - the annotation: the EnsDb file or an Ensembl or GENCODE GTF file, the 2bit and FASTA genome files, and the feature sequences of a `Reference`
-- the DE table: the reader and the filter
+- the DE table: the reader and the filter (`require_padj=False` retains DESeq2 independent-filtered rows)
 - the seed counts, `full_search`, `full_search_ranges`, and `seed_match_report`
 - the HTML table of the report
-- the statistics: the KS and Wilcoxon tests, DTS, the Wasserstein areas, and `ecdf_test` for two gene sets
+- the statistics: the KS and Wilcoxon tests, DTS, the Wasserstein and scale-normalized Wasserstein areas (`normalized_wasserstein`, `NormalizedWasserstein`), and `ecdf_test` for two gene sets
 - the PR and ROC curves of scores and 0/1 labels
 - the k-mer counts of a sequence set, and the number of genes with each k-mer
 - the alignment text of a seed match
@@ -67,7 +67,7 @@ The columns of `match_distances` are `seq_id`, `gene_id`, and `distance`. The de
 
 ## The e-values
 
-The e-value is the fraction of random guides whose count is at least the observed count. `e_value_null` makes the random counts of `annotate_seed_counts`. It shuffles the letters of the guide, and it counts the seed matches of each shuffle in each gene.
+The column `e_value` is the empirical permutation tail probability of a gene's observed count against a null of shuffled guides (named `e_value` for SeedMatchR compatibility; it is an unadjusted per-gene empirical p-value, not a BLAST-style E-value). `e_value_null` makes the random counts of `annotate_seed_counts`. By default (`shuffle_mode=ShuffleMode.MONO`), it permutes mononucleotides as in R; `shuffle_mode=ShuffleMode.DINUCLEOTIDE` draws exact uniform dinucleotide-preserving Eulerian shuffles (Altschul and Erickson, 1985; Kandel et al., 1996) so vertebrate CpG depletion does not bias the null. Setting `pseudocount=True` in `e_values` computes the Phipson–Smyth (2010) permutation p-value `(at_least + 1) / (n_random + 1)`.
 
 `rng` is a `numpy.random.Generator` or an int seed, and the default `n_random` is 1000. The null is a required argument of `e_values`, because the R default does not exist. Genes match by `gene_id` (D-008). The result has the rows of `de` whose gene is in the null.
 
@@ -91,7 +91,7 @@ The reader reads 2^18 lines at a time. The result holds about 40 bytes for each 
 
 ## The wobble and bulge search
 
-A guide U can pair with a target A or G. Thus one pattern with the letter `R` covers each set of G:U pairs. A bulge is a run of extra target bases between two seed positions.
+A guide U can pair with a target A or G (`R`), and under `WobbleMode.BOTH` a guide G can also pair with a target C or T (`Y`). The default `wobble_mode=WobbleMode.GUIDE_U` matches SeedMatchR. A bulge is a run of extra target bases between two seed positions.
 
 `max_bulge` is the longest run of extra bases, and its default is 4. `bulge_free` is the number of seed positions from g2 that no bulge is next to. Its default is 3, thus a bulge lies only between g5 and g6, g6 and g7, or g7 and g8. A sequence has one row for each distinct start of a match, and the row names the first pattern that matches at this start.
 
@@ -103,7 +103,7 @@ A region of `compensatory_sites` is a window of the guide that starts after the 
 
 `min_length` is the shortest region, and its default is 6. `max_length` is the longest region, and its default is each position up to the guide end. `first_position` is the first guide position of a region. R always uses g8, and `first_position=8` gives the R regions (D-056). `max_distance` is the largest number of bases between a region and its seed match. R `limit` L gives `max_distance` L - 2, thus the default 98 is the R default 100.
 
-A region is dropped if a longer region of the same seed match contains it (D-053). The seed match can have `max_seed_mismatch` mismatches, and the region can have `max_region_mismatch`. R returns no row for each input (D-004). `workers` sets the width of the thread pool. The function takes the fields above as a `CompensatoryOptions` object, in the third position.
+A region is dropped if a longer region of the same seed match contains it (D-053). The seed match has between `min_seed_mismatch` (default 0) and `max_seed_mismatch` mismatches; setting `min_seed_mismatch=1` with `max_seed_mismatch=1` isolates strictly compensatory seed-mismatched sites. The region can have `max_region_mismatch` mismatches. R returns no row for each input (D-004). `workers` sets the width of the thread pool. The function takes the fields above as a `CompensatoryOptions` object, in the third position.
 
 ## The TRRUST scores
 

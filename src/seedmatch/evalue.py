@@ -1,6 +1,8 @@
 """The e-value of a seed count against a null of shuffled guides (`generate_e_value` of R)."""
 
 from collections.abc import Callable, Iterator
+from enum import StrEnum
+from itertools import pairwise
 from typing import Final
 
 import numpy as np
@@ -9,8 +11,10 @@ from numpy.typing import NDArray
 
 from seedmatch._checks import (
     as_data_frame,
+    as_flag,
     as_generator,
     as_limit,
+    as_member,
     as_text,
     check_at_least,
     check_columns,
@@ -30,12 +34,88 @@ from seedmatch.seed import Guide, Seed, SeedSpec, Target
 from seedmatch.sequence import SequenceSet
 
 _BLOCK_ROWS: Final = 4096
+_MIN_DINUC_SHUFFLE_LENGTH: Final = 2
+
+
+class ShuffleMode(StrEnum):
+    """How random null guides are drawn from the query guide.
+
+    `MONO` draws uniform mononucleotide permutations (matching SeedMatchR). `DINUCLEOTIDE` draws
+    uniform dinucleotide-preserving shuffles via exact Eulerian trail sampling (Altschul and
+    Erickson, 1985; Kandel et al., 1996), preserving both endpoints and all 16 dinucleotide
+    frequencies (including CpG content).
+    """
+
+    MONO = "mono"
+    DINUCLEOTIDE = "dinucleotide"
 
 
 def _shuffled_guides(guide: Guide, count: int, generator: np.random.Generator) -> Iterator[Guide]:
     letters = np.frombuffer(guide.sequence.encode("ascii"), dtype=np.uint8)
     for _ in range(count):
         yield Guide(letters[generator.permutation(letters.size)].tobytes().decode("ascii"))
+
+
+def _wilson_arborescence(
+    outgoing: dict[str, list[str]], last: str, generator: np.random.Generator
+) -> dict[str, str]:
+    """Sample a uniform spanning in-arborescence rooted at `last` via Wilson's algorithm."""
+    in_tree: set[str] = {last}
+    last_edge: dict[str, str] = {}
+    for vertex in outgoing:
+        if vertex in in_tree:
+            continue
+        curr = vertex
+        next_hop: dict[str, str] = {}
+        while curr not in in_tree:
+            edges = outgoing[curr]
+            nxt = edges[int(generator.integers(len(edges)))]
+            next_hop[curr] = nxt
+            curr = nxt
+        curr = vertex
+        while curr not in in_tree:
+            nxt = next_hop[curr]
+            last_edge[curr] = nxt
+            in_tree.add(curr)
+            curr = nxt
+    return last_edge
+
+
+def _dinucleotide_shuffle(sequence: str, generator: np.random.Generator) -> str:
+    """Return one exact uniform dinucleotide-preserving shuffle of `sequence`."""
+    if len(sequence) <= _MIN_DINUC_SHUFFLE_LENGTH:
+        return sequence
+    outgoing: dict[str, list[str]] = {}
+    for first, second in pairwise(sequence):
+        outgoing.setdefault(first, []).append(second)
+    last_edge = _wilson_arborescence(outgoing, sequence[-1], generator)
+    queues: dict[str, list[str]] = {}
+    for vertex, edges in outgoing.items():
+        remaining = list(edges)
+        chosen = last_edge.get(vertex)
+        if chosen is not None:
+            remaining.remove(chosen)
+        if len(remaining) > 1:
+            order = generator.permutation(len(remaining))
+            remaining = [remaining[int(i)] for i in order]
+        if chosen is not None:
+            remaining.append(chosen)
+        remaining.reverse()
+        queues[vertex] = remaining
+    result = [sequence[0]]
+    curr = sequence[0]
+    for _ in range(len(sequence) - 1):
+        curr = queues[curr].pop()
+        result.append(curr)
+    return "".join(result)
+
+
+def _dinucleotide_shuffled_guides(
+    guide: Guide, count: int, generator: np.random.Generator
+) -> Iterator[Guide]:
+    sequence = guide.sequence
+    for _ in range(count):
+        yield Guide(_dinucleotide_shuffle(sequence, generator))
 
 
 def _result_table(shuffles: int, genes: int) -> NDArray[np.int32]:
@@ -58,6 +138,7 @@ def shuffle_null(
     rng: np.random.Generator | int,
     n_random: int,
     workers: int | None,
+    shuffle_mode: ShuffleMode = ShuffleMode.MONO,
 ) -> pd.DataFrame:
     """Return the counts of `n_random` shuffles of the guide for each gene, as `e_value_null` does.
 
@@ -66,9 +147,9 @@ def shuffle_null(
     sequence of `sequences`, in the order of the set. The function makes sure that `guide` is a
     `Guide` and `sequences` is a `SequenceSet`. It calls `target_of` for `guide` before any draw,
     so that a guide that does not fit leaves `rng` where it is. Then it draws the shuffles
-    (`D-008`), and it calls `target_of` for each shuffle in the thread of the caller. It calls
-    `count_sequences` for each target on a pool of `workers` threads, takes the maximum over the
-    sequences of a gene (`D-003`), and returns the table of `e_value_null`.
+    (`D-008`, using `shuffle_mode`), and it calls `target_of` for each shuffle in the thread of
+    the caller. It calls `count_sequences` for each target on a pool of `workers` threads, takes
+    the maximum over the sequences of a gene (`D-003`), and returns the table of `e_value_null`.
 
     The memory is the table, genes x `n_random` x 4 bytes, and O(`workers` x (genes + sequences))
     more, with the memory of the calls of `count_sequences` that run. The function allocates the
@@ -77,6 +158,7 @@ def shuffle_null(
     """
     check_type("guide", guide, Guide)
     check_type("sequences", sequences, SequenceSet)
+    mode = as_member("shuffle_mode", shuffle_mode, ShuffleMode)
     target_of(guide)
     generator = as_generator(rng)
     width = pool_width(workers)
@@ -98,7 +180,12 @@ def shuffle_null(
     # The table exists before the first draw, thus a table that the system cannot allocate fails
     # before the generator of the caller moves.
     table = _result_table(shuffles, len(genes))
-    targets = (target_of(shuffle) for shuffle in _shuffled_guides(guide, shuffles, generator))
+    drawn = (
+        _shuffled_guides(guide, shuffles, generator)
+        if mode is ShuffleMode.MONO
+        else _dinucleotide_shuffled_guides(guide, shuffles, generator)
+    )
+    targets = (target_of(shuffle) for shuffle in drawn)
     for j, found in enumerate(map_in_pool(count_genes, targets, width)):
         table[j] = found
     return pd.DataFrame(
@@ -118,6 +205,7 @@ def e_value_null(
     n_random: int = 1000,
     seed: SeedSpec = Seed.MER7M8,
     options: SearchOptions = SearchOptions(indels=True),
+    shuffle_mode: ShuffleMode = ShuffleMode.MONO,
     workers: int | None = None,
 ) -> pd.DataFrame:
     """Return the seed counts of shuffled guides for each gene: the null of `annotate_seed_counts`.
@@ -127,13 +215,16 @@ def e_value_null(
     `count_matches` is not a count of wobble and bulge sites, so this null gives e-values that are
     too small for `overall_matches`, and no message.
 
-    Shuffle j, for j = 0 to `n_random` - 1, has the letters of the guide in the order
-    `rng.permutation(len(guide.sequence))`. Thus a shuffle keeps the length and the letters of the
-    guide. The function draws the shuffles in the order j = 0, 1, and so on, in the thread of the
-    caller, thus the result does not depend on `workers`. The count of a gene is the maximum of
-    `count_matches` over the sequences of the gene (`D-003`), for the target of the shuffle and
-    `options`. The default `options` are the default of `annotate_seed_counts`. A `seed` that does
-    not fit the guide raises `InputError` before any draw.
+    With `shuffle_mode=ShuffleMode.MONO` (the default, matching SeedMatchR), shuffle j has the
+    letters of the guide in the order `rng.permutation(len(guide.sequence))`. With
+    `shuffle_mode=ShuffleMode.DINUCLEOTIDE`, each shuffle is drawn uniformly from all sequences
+    preserving the guide's exact dinucleotide composition and endpoints (Altschul and Erickson,
+    1985; Kandel et al., 1996), preventing vertebrate CpG depletion bias in permutation nulls.
+    The function draws the shuffles in order j = 0, 1, and so on in the thread of the caller, so
+    the result does not depend on `workers`. The count of a gene is the maximum of `count_matches`
+    over the sequences of the gene (`D-003`), for the target of the shuffle and `options`. The
+    default `options` are the default of `annotate_seed_counts`. A `seed` that does not fit the
+    guide raises `InputError` before any draw.
 
     The result has the gene IDs of `sequences` as its index, named `gene_id`, in the order of the
     first sequence of each gene. It has one `int32` column for each shuffle, with the labels 0 to
@@ -167,6 +258,7 @@ def e_value_null(
         rng=rng,
         n_random=n_random,
         workers=workers,
+        shuffle_mode=shuffle_mode,
     )
 
 
@@ -212,15 +304,27 @@ def _check_null(null: object) -> pd.DataFrame:
     return frame
 
 
-def e_values(de: pd.DataFrame, null: pd.DataFrame, *, column: str) -> pd.DataFrame:
-    """Return the rows of `de` with the e-value of their count (`generate_e_value` of R).
+def e_values(
+    de: pd.DataFrame,
+    null: pd.DataFrame,
+    *,
+    column: str,
+    pseudocount: bool = False,
+) -> pd.DataFrame:
+    """Return rows of `de` with empirical tail probabilities of counts (`generate_e_value` of R).
 
     `de` has the columns `gene_id` (text) and `column` (numeric). `null` has one row for each gene,
     with the gene ID as the index, and one column for each random guide, for example the result of
-    `e_value_null`. Genes match by `gene_id` (`D-008`). The e-value of a row is the number of
-    columns of `null` whose count for the gene is at least the count of the row, divided by the
-    number of columns. A count of 0 gives the e-value 1. Each row has its own e-value, also for a
-    gene with two rows (`D-047`).
+    `e_value_null`. Genes match by `gene_id` (`D-008`).
+
+    The output column is named `e_value` for SeedMatchR compatibility, though statistically it is
+    an unadjusted per-gene empirical permutation p-value rather than a BLAST-style expectation
+    value or false discovery rate. With `pseudocount=False` (default, matching SeedMatchR), the
+    value is `at_least / n_random`, where `at_least` is the number of null columns with count >=
+    the observed count. With `pseudocount=True`, the value is `(at_least + 1) / (n_random + 1)`
+    (Phipson and Smyth, 2010), guaranteeing strictly positive permutation p-values suitable for
+    multiple-testing correction. A count of 0 gives 1.0 in either mode. Each row has its own
+    value, also for a gene with two rows (`D-047`).
 
     The result is a copy of the rows of `de` whose gene is in the index of `null`, in the order of
     `de`, with a new index and the `float64` column `e_value`. A column `e_value` that is present
@@ -236,6 +340,7 @@ def e_values(de: pd.DataFrame, null: pd.DataFrame, *, column: str) -> pd.DataFra
     """
     table = as_data_frame(de)
     name = as_text("column", column)
+    use_pseudocount = as_flag("pseudocount", pseudocount)
     check_columns(table, ("gene_id", name))
     check_gene_ids_are_text(table)
     check_numeric_columns(table, (name,))
@@ -257,6 +362,9 @@ def e_values(de: pd.DataFrame, null: pd.DataFrame, *, column: str) -> pd.DataFra
         stop = start + _BLOCK_ROWS
         block = frame.iloc[rows[start:stop]].to_numpy(dtype=np.float64, na_value=np.nan)
         at_least = (block >= counts[start:stop, np.newaxis]).sum(axis=1)
-        fractions[start:stop] = at_least / block.shape[1]
+        if use_pseudocount:
+            fractions[start:stop] = (at_least + 1) / (block.shape[1] + 1)
+        else:
+            fractions[start:stop] = at_least / block.shape[1]
     result["e_value"] = fractions
     return result

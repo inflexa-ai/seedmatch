@@ -1,4 +1,5 @@
 import inspect
+import re
 
 import numpy as np
 import pandas as pd
@@ -8,7 +9,17 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 import seedmatch
-from seedmatch import Guide, SearchOptions, Seed, SequenceSet, e_value_null, e_values, find_matches
+from seedmatch import (
+    Guide,
+    SearchOptions,
+    Seed,
+    SequenceSet,
+    ShuffleMode,
+    WobbleMode,
+    e_value_null,
+    e_values,
+    find_matches,
+)
 from seedmatch import _pool as pool_module
 from seedmatch import evalue as evalue_module
 from seedmatch.errors import InputError
@@ -672,3 +683,32 @@ def test_wobble_bulge_null_raises_before_any_draw_for_a_guide_that_has_no_wobble
     with pytest.raises(InputError, match=r"^mer7m8 needs a guide of at least 8 nt, got 7$"):
         wobble_bulge_null(Guide("UUAUAGA"), sirna_seqs(), rng=generator)
     assert generator.bit_generator.state == before
+
+
+def test_wobble_mode_both_detects_guide_g_target_u_wobble_and_supports_dinucleotide_null():
+    # Guide g2..g8 = "UGAACUC" (siVIM-270): g3=G pairs with target C (canonical) or T (gG:tU).
+    guide = Guide("UUGAACUCGGUGUUGAUGGCG")
+    # Canonical target for g2..g8 ("UGAACUC") is "GAGTTCA".
+    # Replace t6 (C, pairing with g3=G) with T -> "GAGTTTA".
+    seqs = SequenceSet.from_records([("gg_tu", "AAAGAGTTTAAAA")])
+    guide_u_opts = WobbleBulgeOptions(max_bulge=0, wobble_mode=WobbleMode.GUIDE_U)
+    both_opts = WobbleBulgeOptions(max_bulge=0, wobble_mode=WobbleMode.BOTH)
+    assert wobble_bulge_matches(guide, seqs, guide_u_opts).empty
+    found = wobble_bulge_matches(guide, seqs, both_opts)
+    assert len(found) == 1
+    assert wobble_bulge_patterns(guide, both_opts)["pattern"].iloc[0] == "GRGTTYR"
+
+    with pytest.raises(InputError, match=re.escape("WobbleMode.GUIDE_U, WobbleMode.BOTH")):
+        WobbleBulgeOptions(wobble_mode="both")
+
+    null_dinuc = wobble_bulge_null(
+        guide,
+        multi_sequence_set(),
+        WobbleBulgeOptions(max_bulge=1, wobble_mode=WobbleMode.BOTH),
+        rng=3,
+        n_random=5,
+        shuffle_mode=ShuffleMode.DINUCLEOTIDE,
+    )
+    assert null_dinuc.shape == (7, 5)
+    with pytest.raises(InputError, match=re.escape("ShuffleMode.MONO, ShuffleMode.DINUCLEOTIDE")):
+        wobble_bulge_null(guide, seqs, rng=3, n_random=2, shuffle_mode="bad")

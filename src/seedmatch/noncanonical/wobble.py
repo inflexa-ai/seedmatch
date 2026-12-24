@@ -11,6 +11,7 @@ from numpy.typing import NDArray
 from seedmatch._checks import (
     as_flag,
     as_limit,
+    as_member,
     as_text,
     check_not_negative,
     check_type,
@@ -20,10 +21,10 @@ from seedmatch._checks import (
 from seedmatch._frames import with_text_dtype
 from seedmatch._pool import map_in_pool, pool_width
 from seedmatch.errors import InputError
-from seedmatch.evalue import shuffle_null
+from seedmatch.evalue import ShuffleMode, shuffle_null
 from seedmatch.report.annotate import add_gene_counts, check_count_column
 from seedmatch.search import MAX_PATTERN_LENGTH, SearchOptions, match_ranges
-from seedmatch.seed import Guide, Seed, Target
+from seedmatch.seed import Guide, Seed, Target, WobbleMode
 from seedmatch.sequence import SequenceSet
 
 # The target of mer7m8 has 7 letters. Target position k pairs with the guide position g(9 - k), so
@@ -44,7 +45,9 @@ class WobbleBulgeOptions:
     `max_bulge` is the largest number of extra target bases in one bulge. The value 0 gives the
     search without a bulge. `bulge_free` is the number of seed positions from g2 that no bulge is
     next to, from 0 to 7. With the default 3, a bulge can lie only between g5 and g6, g6 and g7, or
-    g7 and g8.
+    g7 and g8. `wobble_mode` controls G:U wobble pairing: `WobbleMode.GUIDE_U` (default, matching
+    SeedMatchR) allows guide `U` to pair with target `A`/`G` (`R`), while `WobbleMode.BOTH` also
+    allows guide `G` to pair with target `C`/`T` (`Y`).
 
     The longest pattern has 7 + `max_bulge` letters, and a search accepts at most 20000 letters.
     Thus `max_bulge` is at most 19993, and a larger value raises `InputError`.
@@ -52,11 +55,13 @@ class WobbleBulgeOptions:
 
     max_bulge: int = 4
     bulge_free: int = 3
+    wobble_mode: WobbleMode = WobbleMode.GUIDE_U
 
     def __post_init__(self) -> None:
         """Store the limits as plain ints, and raise `InputError` for a value that is not valid."""
         max_bulge = as_limit("max_bulge", self.max_bulge)
         bulge_free = as_limit("bulge_free", self.bulge_free)
+        wobble_mode = as_member("wobble_mode", self.wobble_mode, WobbleMode)
         check_not_negative("max_bulge", max_bulge)
         longest = _TARGET_LENGTH + max_bulge
         if longest > MAX_PATTERN_LENGTH:
@@ -71,9 +76,10 @@ class WobbleBulgeOptions:
                 f"expected an integer from 0 to {_MAX_BULGE_FREE}"
             )
             raise InputError(message)
-        # The dataclass is frozen, so the constructor is the one writer of the plain ints.
+        # The dataclass is frozen, so the constructor is the one writer of the normalized values.
         object.__setattr__(self, "max_bulge", max_bulge)
         object.__setattr__(self, "bulge_free", bulge_free)
+        object.__setattr__(self, "wobble_mode", wobble_mode)
 
 
 def _shapes(options: WobbleBulgeOptions) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
@@ -95,8 +101,8 @@ def _shape_pairs(options: WobbleBulgeOptions) -> list[tuple[int, int]]:
     return list(zip(after.tolist(), size.tolist(), strict=True))
 
 
-def _wobble_target(guide: Guide) -> Target:
-    return guide.target(Seed.MER7M8, wobble=True)
+def _wobble_target(guide: Guide, wobble_mode: WobbleMode = WobbleMode.GUIDE_U) -> Target:
+    return guide.target(Seed.MER7M8, wobble=True, wobble_mode=wobble_mode)
 
 
 def _pattern(target: str, after: int, size: int) -> str:
@@ -127,7 +133,7 @@ def wobble_bulge_patterns(
     """
     check_type("guide", guide, Guide)
     check_type("options", options, WobbleBulgeOptions)
-    target = _wobble_target(guide).sequence
+    target = _wobble_target(guide, options.wobble_mode).sequence
     after, size = _shapes(options)
     patterns = pd.DataFrame(
         {
@@ -189,7 +195,7 @@ def _distinct_starts(
     check_type("sequences", sequences, SequenceSet)
     check_type("options", options, WobbleBulgeOptions)
     width = pool_width(workers)
-    target = _wobble_target(guide).sequence
+    target = _wobble_target(guide, options.wobble_mode).sequence
     return _first_pattern_of_each_start(
         map_in_pool(
             lambda shape: _search_pattern(target, sequences, shape), _shape_pairs(options), width
@@ -294,17 +300,18 @@ def wobble_bulge_null(
     *,
     rng: np.random.Generator | int,
     n_random: int = 1000,
+    shuffle_mode: ShuffleMode = ShuffleMode.MONO,
     workers: int | None = None,
 ) -> pd.DataFrame:
     """Return the wobble and bulge counts of shuffled guides for each gene.
 
     This is the null of the column `overall_matches` of `annotate_wobble_bulge_counts` for
-    `e_values` (`D-008`). Shuffle j has the letters of the guide in the order
-    `rng.permutation(len(guide.sequence))`, as in `e_value_null`. Thus shuffle j is the same guide
-    as shuffle j of `e_value_null` for the same `rng`. The count of a sequence is its number of
-    rows in `wobble_bulge_matches` of the shuffle. The count of a gene is the maximum over its
-    sequences (`D-003`). A guide that is too short for the seed raises `InputError` before any
-    draw.
+    `e_values` (`D-008`). With `shuffle_mode=ShuffleMode.MONO` (default), shuffle j has the
+    letters of the guide in the order `rng.permutation(len(guide.sequence))`, matching
+    `e_value_null`. With `shuffle_mode=ShuffleMode.DINUCLEOTIDE`, shuffles preserve exact
+    dinucleotide composition and endpoints. The count of a sequence is its number of rows in
+    `wobble_bulge_matches` of the shuffle. The count of a gene is the maximum over its sequences
+    (`D-003`). A guide that is too short for the seed raises `InputError` before any draw.
 
     The result has the format of `e_value_null`: the gene IDs of `sequences` as its index, named
     `gene_id`, in the order of the first sequence of each gene. It has one `int32` column for each
@@ -330,6 +337,7 @@ def wobble_bulge_null(
     """
     check_type("options", options, WobbleBulgeOptions)
     shapes = _shape_pairs(options)
+    wobble_mode = options.wobble_mode
 
     def count_target(target: Target) -> NDArray[np.int64]:
         index, _start, _number = _first_pattern_of_each_start(
@@ -338,5 +346,12 @@ def wobble_bulge_null(
         return _sequence_counts(index, sequences)
 
     return shuffle_null(
-        guide, sequences, _wobble_target, count_target, rng=rng, n_random=n_random, workers=workers
+        guide,
+        sequences,
+        lambda shuffle: _wobble_target(shuffle, wobble_mode),
+        count_target,
+        rng=rng,
+        n_random=n_random,
+        workers=workers,
+        shuffle_mode=shuffle_mode,
     )

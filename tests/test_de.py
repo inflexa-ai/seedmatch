@@ -462,3 +462,22 @@ def test_read_deseq2_table_names_the_path_of_a_directory(tmp_path):
     message = f"{str(tmp_path)!r}: the path is a directory; expected a file"
     with pytest.raises(InputError, match=re.escape(message)):
         read_deseq2_table(tmp_path)
+
+
+def test_filter_de_require_padj_false_keeps_independent_filtered_rows():
+    cases = read_cases()
+    strict = filter_de(cases, basemean_cutoff=0.0)
+    relaxed = filter_de(cases, basemean_cutoff=0.0, require_padj=False)
+    assert "g02_na_padj" not in set(strict["gene_id"])
+    assert "g03_na_pvalue" not in set(strict["gene_id"])
+    assert "g02_na_padj" in set(relaxed["gene_id"])
+    assert "g03_na_pvalue" in set(relaxed["gene_id"])
+    assert "g04_na_log2fc" not in set(relaxed["gene_id"])
+    assert "g05_na_basemean" not in set(relaxed["gene_id"])
+
+
+def test_filter_de_rejects_invalid_require_padj_combinations():
+    with pytest.raises(InputError, match=re.escape("expected fdr_cutoff >= 1.0")):
+        filter_de(read_cases(), fdr_cutoff=0.05, require_padj=False)
+    with pytest.raises(InputError, match="require_padj 'no' has type str; expected a bool"):
+        filter_de(read_cases(), require_padj="no")

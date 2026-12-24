@@ -11,7 +11,7 @@ from seedmatch.annotation import Features, FeatureType, PerGene, Reference, Tran
 from seedmatch.de import filter_de, read_deseq2_table
 from seedmatch.distances import MatchAnchor, match_distances
 from seedmatch.errors import InputError, SeedMatchError, SeedMatchWarning
-from seedmatch.evalue import e_value_null, e_values
+from seedmatch.evalue import ShuffleMode, e_value_null, e_values
 from seedmatch.kmers import KmerCounts, kmer_counts, kmer_gene_counts, kmer_histogram
 from seedmatch.mirdb import read_mirdb
 from seedmatch.network import (
@@ -49,13 +49,24 @@ from seedmatch.report import (
     seed_match_report,
 )
 from seedmatch.search import SearchOptions, count_matches, find_matches
-from seedmatch.seed import CustomSeed, Guide, Seed, SeedSpec, Target
+from seedmatch.seed import (
+    CustomSeed,
+    Guide,
+    Seed,
+    SeedSpec,
+    SeedThermodynamics,
+    Target,
+    ThermodynamicModel,
+    WobbleMode,
+    seed_thermodynamics,
+)
 from seedmatch.sequence import SequenceSet, read_fasta, reverse_complement, write_fasta
 from seedmatch.stats import (
     Alternative,
     Benchmark,
     EcdfTest,
     EcdfTestResult,
+    NormalizedWasserstein,
     PrCurve,
     PValueMethod,
     RocCurve,
@@ -63,6 +74,7 @@ from seedmatch.stats import (
     assign_groups,
     benchmark_predictions,
     ecdf_test,
+    normalized_wasserstein,
     pr_curve,
     roc_curve,
     wasserstein_areas,
@@ -89,6 +101,7 @@ __all__ = [
     "InputError",
     "KmerCounts",
     "MatchAnchor",
+    "NormalizedWasserstein",
     "PValueMethod",
     "PerGene",
     "PrCurve",
@@ -101,12 +114,16 @@ __all__ = [
     "SeedMatchReport",
     "SeedMatchWarning",
     "SeedSpec",
+    "SeedThermodynamics",
     "SequenceSet",
+    "ShuffleMode",
     "StringLinks",
     "Target",
+    "ThermodynamicModel",
     "TranscriptFilter",
     "WassersteinAreas",
     "WobbleBulgeOptions",
+    "WobbleMode",
     "alignment_text",
     "annotate_seed_counts",
     "annotate_wobble_bulge_counts",
@@ -126,6 +143,7 @@ __all__ = [
     "kmer_gene_counts",
     "kmer_histogram",
     "match_distances",
+    "normalized_wasserstein",
     "pr_curve",
     "read_deseq2_table",
     "read_fasta",
@@ -136,6 +154,7 @@ __all__ = [
     "reverse_complement",
     "roc_curve",
     "seed_match_report",
+    "seed_thermodynamics",
     "string_gene_network",
     "string_scores",
     "trrust_scores",

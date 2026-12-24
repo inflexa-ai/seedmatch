@@ -8,7 +8,7 @@ from typing import Final, TextIO
 
 import pandas as pd
 
-from seedmatch._checks import as_cutoff, check_columns, check_numeric_columns
+from seedmatch._checks import as_cutoff, as_flag, check_columns, check_numeric_columns
 from seedmatch._frames import with_text_dtype
 from seedmatch._io import local_path, open_text
 from seedmatch.errors import InputError
@@ -152,24 +152,48 @@ def filter_de(
     fdr_cutoff: float = 1.0,
     fc_cutoff: float = 0.0,
     basemean_cutoff: float = 30.0,
+    require_padj: bool = True,
 ) -> pd.DataFrame:
-    """Return the rows of the DE table that `filter_res` of R keeps, in the same order.
+    """Return the rows of the DE table that pass the expression, fold-change, and FDR filters.
 
-    A row needs a `padj`, a `pvalue`, and a `log2FoldChange`. It also needs `padj` at most
-    `fdr_cutoff`, `abs(log2FoldChange)` at least `fc_cutoff`, and `baseMean` at least
-    `basemean_cutoff`. The result has a new index. A cutoff is an int or a float: a bool, text,
-    `None`, and NaN raise `InputError` (`D-025`).
+    With `require_padj=True` (the default, matching `filter_res` of R), a row needs a non-missing
+    `padj`, `pvalue`, and `log2FoldChange`, with `padj <= fdr_cutoff`, `abs(log2FoldChange) >=
+    fc_cutoff`, and `baseMean >= basemean_cutoff`.
+
+    With `require_padj=False` (permitted only when `fdr_cutoff >= 1.0`), rows whose `padj` or
+    `pvalue` is NA due to DESeq2 independent filtering are retained as long as `log2FoldChange` is
+    present and meets `fc_cutoff`, `baseMean >= basemean_cutoff`, and any non-missing `padj` is at
+    most `fdr_cutoff`. This avoids selection bias in transcriptome-wide ECDF comparisons when
+    low-signal cohorts have many independent-filtered genes.
+
+    The result has a new index. A cutoff is an int or a float: a bool, text, `None`, and NaN raise
+    `InputError` (`D-025`).
     """
     fdr = as_cutoff("fdr_cutoff", fdr_cutoff)
     fc = as_cutoff("fc_cutoff", fc_cutoff)
     basemean = as_cutoff("basemean_cutoff", basemean_cutoff)
+    need_padj = as_flag("require_padj", require_padj)
+    if not need_padj and fdr < 1.0:
+        message = (
+            f"require_padj is False with fdr_cutoff {fdr!r}; "
+            "expected fdr_cutoff >= 1.0 when keeping rows with missing padj"
+        )
+        raise InputError(message)
     check_columns(de, DE_REQUIRED_COLUMNS)
     check_numeric_columns(de, _FILTER_COLUMNS)
     # A missing baseMean fails its comparison, as in R, so the row drops without a separate test.
-    keep = (
-        de[["padj", "pvalue", "log2FoldChange"]].notna().all(axis=1)
-        & (de["padj"] <= fdr)
-        & (de["log2FoldChange"].abs() >= fc)
-        & (de["baseMean"] >= basemean)
-    )
+    if need_padj:
+        keep = (
+            de[["padj", "pvalue", "log2FoldChange"]].notna().all(axis=1)
+            & (de["padj"] <= fdr)
+            & (de["log2FoldChange"].abs() >= fc)
+            & (de["baseMean"] >= basemean)
+        )
+    else:
+        keep = (
+            de["log2FoldChange"].notna()
+            & (de["padj"].isna() | (de["padj"] <= fdr))
+            & (de["log2FoldChange"].abs() >= fc)
+            & (de["baseMean"] >= basemean)
+        )
     return de.loc[keep].reset_index(drop=True)
